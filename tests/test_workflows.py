@@ -11965,9 +11965,8 @@ steps:
 
         second = engine.resume(state.run_id, {"task_verdict": "task_done"})
         assert second.status == RunStatus.PAUSED
-        assert second.step_results["gate"]["output"]["choice"] == "task_done"
         assert "tasks:gate:2" not in second.step_results
-        assert second.step_results.get("tasks:gate:1", {}).get("output", {}).get("choice") is None
+        assert second.step_results["tasks:gate:1"]["output"]["choice"] is None
         assert second.inputs["task_verdict"] == ""
 
         completed = engine.resume(state.run_id, {"task_verdict": "all_done"})

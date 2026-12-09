@@ -742,6 +742,9 @@ class Execution:
                 while len(node["children"]) < limit and evaluate_condition(
                     config.get("condition", False), context
                 ):
+                    for body_step in config.get("steps", []):
+                        if body_step.get("type") == "gate" and body_step.get("verdict_input"):
+                            context.inputs[body_step["verdict_input"]] = ""
                     child = occurrences(steps_of(node["children"][0]))
                     self.transition("iterate", occurrence, {"children": [*node["children"], child]})
                     outcome, error = self.run(
