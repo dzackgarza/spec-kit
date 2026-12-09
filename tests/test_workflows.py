@@ -11931,6 +11931,50 @@ steps:
         assert completed.status == RunStatus.COMPLETED
         assert completed.step_results["gate"]["output"]["choice"] == "approve"
 
+    @pytest.mark.parametrize("loop_type", ["do-while", "while"])
+    def test_loop_gate_verdict_answers_one_iteration(self, project_dir, loop_type):
+        from specify_cli.workflows.engine import WorkflowDefinition
+        from specify_cli.workflows.base import RunStatus
+
+        definition = WorkflowDefinition.from_string(f"""
+schema_version: "1.0"
+workflow:
+  id: "loop-gate-verdict-wf"
+  name: "Loop Gate Verdict WF"
+  version: "1.0.0"
+inputs:
+  task_verdict:
+    type: string
+    default: ""
+steps:
+  - id: tasks
+    type: {loop_type}
+    condition: "{{{{ inputs.task_verdict != 'all_done' }}}}"
+    max_iterations: 5
+    steps:
+      - id: gate
+        type: gate
+        message: "Task finished?"
+        options: [task_done, all_done]
+        verdict_input: task_verdict
+""")
+        engine = self._engine(project_dir)
+
+        state = engine.execute(definition)
+        assert state.status == RunStatus.PAUSED
+
+        second = engine.resume(state.run_id, {"task_verdict": "task_done"})
+        assert second.status == RunStatus.PAUSED
+        assert second.step_results["gate"]["output"]["choice"] == "task_done"
+        assert "tasks:gate:2" not in second.step_results
+        assert second.step_results.get("tasks:gate:1", {}).get("output", {}).get("choice") is None
+        assert second.inputs["task_verdict"] == ""
+
+        completed = engine.resume(state.run_id, {"task_verdict": "all_done"})
+        assert completed.status == RunStatus.COMPLETED
+        assert completed.step_results["tasks:gate:1"]["output"]["choice"] == "all_done"
+        assert "tasks:gate:2" not in completed.step_results
+
 
 
 
