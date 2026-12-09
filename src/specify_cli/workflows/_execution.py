@@ -25,6 +25,7 @@ from .composition import (
     validate_runtime_call,
 )
 from .expressions import evaluate_condition, evaluate_expression
+from .overlay.merge import _all_base_step_ids, find_step
 
 HALTING = {"paused", "failed", "aborted"}
 EXECUTION_VERSION = 2
@@ -742,7 +743,10 @@ class Execution:
                 while len(node["children"]) < limit and evaluate_condition(
                     config.get("condition", False), context
                 ):
-                    for body_step in config.get("steps", []):
+                    body = config.get("steps", [])
+                    for step_id in _all_base_step_ids(body):
+                        steps, position = find_step(body, step_id)
+                        body_step = steps[position]
                         if body_step.get("type") == "gate" and body_step.get("verdict_input"):
                             context.inputs[body_step["verdict_input"]] = ""
                     child = occurrences(steps_of(node["children"][0]))
