@@ -319,7 +319,7 @@ for the remaining trust boundary.
 
 > **Security note:** a `shell` step runs a local command with **your** privileges. There is no capability sandbox — `requires` is an advisory pre-condition block (spec-kit version, integrations), not a runtime gate, so it does **not** restrict what a step can do. In particular there is no `requires.permissions` capability gate: it is rejected by validation precisely because it would imply a sandbox that does not exist. Review any catalog or downloaded workflow before running it, and use a `gate` step to require explicit approval before sensitive or destructive shell commands.
 
-Shell `timeout` must be a positive number and defaults to `300` seconds. A timeout kills the command and fails the step. Shell output is captured for later expressions.
+Shell `timeout` must be a positive finite number and defaults to `300` seconds. A timeout kills the command and fails the step. On POSIX the shell leads a new session and its process group is killed; on Windows it runs in a job object that is terminated. This includes ordinary descendants unless they deliberately detach from that group or job. Shell output is captured for later expressions.
 
 Set `output_format: json` to parse stdout into typed `output.data`. Invalid JSON,
 including bare `NaN`, `Infinity`, and `-Infinity` constants, fails the step while

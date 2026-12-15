@@ -12,6 +12,7 @@ import re
 import subprocess
 from typing import Any
 
+from specify_cli.process_tree import ProcessTree, register, unregister
 from specify_cli.workflows.base import StepBase, StepContext, StepResult, StepStatus
 from specify_cli.workflows.expressions import evaluate_expression
 
@@ -21,7 +22,7 @@ def _reject_json_constant(value: str) -> Any:
 
 
 def _read_text(data: bytes, encoding: str) -> str:
-    # TextIOWrapper applies the same universal-newline translation as text=True.
+
     with io.TextIOWrapper(io.BytesIO(data), encoding=encoding) as stream:
         return stream.read()
 
@@ -65,7 +66,11 @@ class ShellStep(StepBase):
             return StepResult(
                 status=StepStatus.FAILED,
                 error="; ".join(binding_errors),
-                output={"exit_code": -1, "stdout": "", "stderr": "invalid shell bindings"},
+                output={
+                    "exit_code": -1,
+                    "stdout": "",
+                    "stderr": "invalid shell bindings",
+                },
             )
         run_cmd = config.get("run", "")
         if isinstance(run_cmd, str) and "{{" in run_cmd:
@@ -73,12 +78,7 @@ class ShellStep(StepBase):
         run_cmd = str(run_cmd)
 
         cwd = context.project_root or "."
-        # Per-step execution timeout in seconds; defaults to 300 for backward
-        # compatibility. The engine does not auto-validate step config, so
-        # validate here as well — a caller that skips WorkflowEngine.validate()
-        # must fail the step cleanly rather than crash subprocess.run() with a
-        # TypeError (or silently coerce ``timeout: true`` to a 1s duration,
-        # since bool is an int subclass).
+
         timeout = config.get("timeout", 300)
         timeout_error = self._timeout_error(config)
         if timeout_error is not None:
@@ -96,14 +96,22 @@ class ShellStep(StepBase):
                 return StepResult(
                     status=StepStatus.FAILED,
                     error=f"Shell step {config.get('id', '?')!r}: env {name!r}: {exc}",
-                    output={"exit_code": -1, "stdout": "", "stderr": "invalid environment expression"},
+                    output={
+                        "exit_code": -1,
+                        "stdout": "",
+                        "stderr": "invalid environment expression",
+                    },
                 )
             value_error = self._environment_value_error(name, value)
             if value_error is not None:
                 return StepResult(
                     status=StepStatus.FAILED,
                     error=f"Shell step {config.get('id', '?')!r}: {value_error}",
-                    output={"exit_code": -1, "stdout": "", "stderr": "invalid environment value"},
+                    output={
+                        "exit_code": -1,
+                        "stdout": "",
+                        "stderr": "invalid environment value",
+                    },
                 )
             env[name.upper() if os.name == "nt" else name] = value
         if context.workflow_dir:
@@ -111,50 +119,47 @@ class ShellStep(StepBase):
         else:
             env.pop("SPECKIT_WORKFLOW_DIR", None)
 
-        # NOTE: shell=True is required to support pipes, redirects, and
-        # multi-command expressions in workflow YAML.  Workflow authors
-        # control commands. strict=True rejects expression interpolation in
-        # run; dynamic data can instead be bound through env without becoming
-        # shell source. Neither mode sandboxes authored shell commands.
+        if os.name == "posix":
+            command = ["/bin/sh", "-c", run_cmd]
+        else:
+            comspec = os.environ.get("COMSPEC")
+            if comspec is None:
+                comspec = os.path.join(os.environ["SystemRoot"], "System32", "cmd.exe")
+            command = [comspec, "/c", run_cmd]
+        tree = None
         try:
-            proc = subprocess.run(  # noqa: S602 -- intentional shell=True (see NOTE above)
-                run_cmd,
-                shell=True,
-                capture_output=True,
-                cwd=cwd,
-                env=env,
-                timeout=timeout,
-            )
-            # Decode in this thread so malformed output becomes a step
-            # failure on Windows too, where subprocess uses reader threads.
-            # Preserve text=True's locale encoding and universal newlines.
-            output = {"exit_code": proc.returncode, "stdout": "", "stderr": ""}
+            tree = ProcessTree.create(command, cwd, env=env)
+            register(tree)
+            stdout, stderr = tree.proc.communicate(timeout=timeout)
+            if tree.interrupted:
+                raise KeyboardInterrupt
+            output = {"exit_code": tree.proc.returncode, "stdout": "", "stderr": ""}
             encoding = locale.getpreferredencoding(False)
             decode_errors = []
-            for name in ("stdout", "stderr"):
+            for name, data in (("stdout", stdout), ("stderr", stderr)):
                 try:
-                    output[name] = _decode_output(getattr(proc, name), encoding)
+                    output[name] = _decode_output(data, encoding)
                 except UnicodeDecodeError as exc:
-                    decode_errors.append(f"Shell command {name} could not be decoded: {exc}")
+                    decode_errors.append(
+                        f"Shell command {name} could not be decoded: {exc}"
+                    )
             if decode_errors:
                 return StepResult(
                     status=StepStatus.FAILED,
                     error="; ".join(decode_errors),
                     output=output,
                 )
-            if proc.returncode != 0:
+            if tree.proc.returncode != 0:
                 return StepResult(
                     status=StepStatus.FAILED,
-                    error=f"Shell command exited with code {proc.returncode}.",
+                    error=f"Shell command exited with code {tree.proc.returncode}.",
                     output=output,
                 )
             if config.get("output_format") == "json":
-                # Opt-in structured output: expose the parsed stdout under
-                # ``output.data`` so later steps can consume typed values
-                # (e.g. a fan-out's ``items:``). A parse failure fails the
-                # step — declaring ``output_format: json`` is a contract.
                 try:
-                    output["data"] = json.loads(output["stdout"], parse_constant=_reject_json_constant)
+                    output["data"] = json.loads(
+                        output["stdout"], parse_constant=_reject_json_constant
+                    )
                 except ValueError as exc:
                     return StepResult(
                         status=StepStatus.FAILED,
@@ -170,17 +175,34 @@ class ShellStep(StepBase):
                 output=output,
             )
         except subprocess.TimeoutExpired:
+            if tree.interrupted:
+                tree.kill()
+                raise KeyboardInterrupt
+            tree.kill()
             return StepResult(
                 status=StepStatus.FAILED,
                 error=f"Shell command timed out after {timeout} seconds.",
                 output={"exit_code": -1, "stdout": "", "stderr": "timeout"},
             )
         except OSError as exc:
+            if tree is not None:
+                tree.kill()
             return StepResult(
                 status=StepStatus.FAILED,
                 error=f"Shell command failed: {exc}",
                 output={"exit_code": -1, "stdout": "", "stderr": str(exc)},
             )
+        except BaseException:
+            if tree is not None:
+                tree.kill()
+            raise
+        finally:
+            if tree is not None:
+                unregister(tree)
+                tree.close()
+                for pipe in (tree.proc.stdout, tree.proc.stderr):
+                    if pipe is not None:
+                        pipe.close()
 
     @staticmethod
     def _environment_value_error(name: str, value: Any) -> str | None:
@@ -217,7 +239,10 @@ class ShellStep(StepBase):
             errors.append(prefix + "'env' must be a mapping.")
             return errors
         for name, template in bindings.items():
-            if not isinstance(name, str) or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) is None:
+            if (
+                not isinstance(name, str)
+                or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) is None
+            ):
                 errors.append(prefix + f"invalid environment variable name {name!r}.")
                 continue
             if name.upper() == "SPECKIT_WORKFLOW_DIR":
@@ -249,10 +274,6 @@ class ShellStep(StepBase):
                 or timeout <= 0
             )
         except OverflowError:
-            # An int too large to convert to float (e.g. a 400-digit YAML
-            # scalar) is not a bool and *is* an int, so it clears every clause
-            # before ``isfinite()`` and raises there — and would raise the same
-            # from subprocess.run(timeout=...). Mirrors the prompt step.
             invalid_timeout = True
         if invalid_timeout:
             return (
@@ -264,15 +285,13 @@ class ShellStep(StepBase):
     def validate(self, config: dict[str, Any]) -> list[str]:
         errors = super().validate(config)
         errors.extend(self._binding_errors(config))
-        # Strict run errors are already reported by _binding_errors().
+
         if config.get("strict") is not True:
             if "run" not in config:
                 errors.append(
                     f"Shell step {config.get('id', '?')!r} is missing 'run' field."
                 )
             elif not isinstance(config["run"], str):
-                # Legacy execution coerces run to shell source; validation
-                # must still reject non-strings without changing that path.
                 errors.append(
                     f"Shell step {config.get('id', '?')!r}: 'run' must be a string, "
                     f"got {type(config['run']).__name__}."

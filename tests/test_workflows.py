@@ -25,7 +25,6 @@ import pytest
 import yaml
 
 
-
 @pytest.fixture
 def temp_dir():
     """Create a temporary directory for tests."""
@@ -85,7 +84,6 @@ def sample_workflow_file(project_dir, sample_workflow_yaml):
     return wf_path
 
 
-
 class TestStepRegistry:
     """Test STEP_REGISTRY and auto-discovery."""
 
@@ -98,8 +96,20 @@ class TestStepRegistry:
         from specify_cli.workflows import STEP_REGISTRY
 
         expected = {
-            "command", "shell", "prompt", "gate", "if", "switch",
-            "while", "do-while", "fan-out", "fan-in", "init", "slot", "github", "workflow",
+            "command",
+            "shell",
+            "prompt",
+            "gate",
+            "if",
+            "switch",
+            "while",
+            "do-while",
+            "fan-out",
+            "fan-in",
+            "init",
+            "slot",
+            "github",
+            "workflow",
         }
         assert expected.issubset(set(STEP_REGISTRY.keys()))
 
@@ -128,12 +138,12 @@ class TestStepRegistry:
 
         class EmptyStep(StepBase):
             type_key = ""
+
             def execute(self, config, context):
                 return StepResult()
 
         with pytest.raises(ValueError, match="empty type_key"):
             _register_step(EmptyStep())
-
 
 
 class TestBaseClasses:
@@ -191,7 +201,6 @@ class TestBaseClasses:
         assert RunStatus.ABORTED == "aborted"
 
 
-
 class TestExpressions:
     """Test sandboxed expression evaluator."""
 
@@ -206,9 +215,7 @@ class TestExpressions:
         from specify_cli.workflows.expressions import evaluate_expression
         from specify_cli.workflows.base import StepContext
 
-        ctx = StepContext(
-            steps={"specify": {"output": {"file": "spec.md"}}}
-        )
+        ctx = StepContext(steps={"specify": {"output": {"file": "spec.md"}}})
         assert evaluate_expression("{{ steps.specify.output.file }}", ctx) == "spec.md"
 
     def test_string_interpolation(self):
@@ -226,9 +233,7 @@ class TestExpressions:
         from specify_cli.workflows.base import StepContext
 
         ctx = StepContext(inputs={"issue": "23"}, run_id="47c5eb4b")
-        result = evaluate_expression(
-            "{{ context.run_id }} {{ inputs.issue }}", ctx
-        )
+        result = evaluate_expression("{{ context.run_id }} {{ inputs.issue }}", ctx)
         assert result == "47c5eb4b 23"
 
     def test_multi_expression_adjacent_no_separator(self):
@@ -317,9 +322,7 @@ class TestExpressions:
         from specify_cli.workflows.expressions import evaluate_expression
         from specify_cli.workflows.base import StepContext
 
-        ctx = StepContext(
-            steps={"run-tests": {"output": {"exit_code": 1}}}
-        )
+        ctx = StepContext(steps={"run-tests": {"output": {"exit_code": 1}}})
         result = evaluate_expression("{{ steps.run-tests.output.exit_code != 0 }}", ctx)
         assert result is True
 
@@ -327,11 +330,13 @@ class TestExpressions:
         from specify_cli.workflows.expressions import evaluate_expression
         from specify_cli.workflows.base import StepContext
 
-        ctx = StepContext(
-            steps={"plan": {"output": {"task_count": 7}}}
+        ctx = StepContext(steps={"plan": {"output": {"task_count": 7}}})
+        assert (
+            evaluate_expression("{{ steps.plan.output.task_count > 5 }}", ctx) is True
         )
-        assert evaluate_expression("{{ steps.plan.output.task_count > 5 }}", ctx) is True
-        assert evaluate_expression("{{ steps.plan.output.task_count < 5 }}", ctx) is False
+        assert (
+            evaluate_expression("{{ steps.plan.output.task_count < 5 }}", ctx) is False
+        )
 
     def test_ordering_comparison_of_non_numeric_strings(self):
         """`<`/`>`/`<=`/`>=` between non-numeric strings must compare
@@ -371,26 +376,35 @@ class TestExpressions:
         ctx = StepContext(inputs={"a": False, "b": True})
         assert evaluate_expression("{{ inputs.a or inputs.b }}", ctx) is True
 
-    @pytest.mark.parametrize(("expression", "expected"), [
-        ("inputs.payload != '' and (inputs.payload | from_json | length)", False),
-        ("inputs.payload == '' or (inputs.payload | from_json | length)", True),
-        ("false and true or true", True),
-        ("true or (false and (inputs.payload | from_json))", True),
-    ])
+    @pytest.mark.parametrize(
+        ("expression", "expected"),
+        [
+            ("inputs.payload != '' and (inputs.payload | from_json | length)", False),
+            ("inputs.payload == '' or (inputs.payload | from_json | length)", True),
+            ("false and true or true", True),
+            ("true or (false and (inputs.payload | from_json))", True),
+        ],
+    )
     def test_boolean_short_circuits(self, expression, expected):
         from specify_cli.workflows.expressions import evaluate_expression
         from specify_cli.workflows.base import StepContext
 
-        assert evaluate_expression(
-            "{{ " + expression + " }}", StepContext(inputs={"payload": ""})
-        ) is expected
+        assert (
+            evaluate_expression(
+                "{{ " + expression + " }}", StepContext(inputs={"payload": ""})
+            )
+            is expected
+        )
 
-    @pytest.mark.parametrize("expression", [
-        "true and (inputs.payload | from_json)",
-        "false or (inputs.payload | from_json)",
-        "(inputs.payload | from_json) and false",
-        "(inputs.payload | from_json) or true",
-    ])
+    @pytest.mark.parametrize(
+        "expression",
+        [
+            "true and (inputs.payload | from_json)",
+            "false or (inputs.payload | from_json)",
+            "(inputs.payload | from_json) and false",
+            "(inputs.payload | from_json) or true",
+        ],
+    )
     def test_boolean_required_operand_still_raises(self, expression):
         from specify_cli.workflows.expressions import evaluate_expression
         from specify_cli.workflows.base import StepContext
@@ -410,21 +424,36 @@ class TestExpressions:
         ctx = StepContext(inputs={"flag": True, "payload": ""})
         count = 1000
         failing = "(inputs.payload | from_json)"
-        assert evaluate_expression(
-            "{{ true or " + " or ".join([failing] * count) + " }}", ctx
-        ) is True
-        assert evaluate_expression(
-            "{{ false and " + " and ".join([failing] * count) + " }}", ctx
-        ) is False
-        assert evaluate_expression(
-            "{{ " + " or ".join(["false"] * count) + " or inputs.flag }}", ctx
-        ) is True
-        assert evaluate_expression(
-            "{{ " + " and ".join(["inputs.flag"] * count) + " }}", ctx
-        ) is True
-        assert evaluate_expression(
-            "{{ " + "(" * count + "inputs.flag" + ")" * count + " }}", ctx
-        ) is True
+        assert (
+            evaluate_expression(
+                "{{ true or " + " or ".join([failing] * count) + " }}", ctx
+            )
+            is True
+        )
+        assert (
+            evaluate_expression(
+                "{{ false and " + " and ".join([failing] * count) + " }}", ctx
+            )
+            is False
+        )
+        assert (
+            evaluate_expression(
+                "{{ " + " or ".join(["false"] * count) + " or inputs.flag }}", ctx
+            )
+            is True
+        )
+        assert (
+            evaluate_expression(
+                "{{ " + " and ".join(["inputs.flag"] * count) + " }}", ctx
+            )
+            is True
+        )
+        assert (
+            evaluate_expression(
+                "{{ " + "(" * count + "inputs.flag" + ")" * count + " }}", ctx
+            )
+            is True
+        )
         with pytest.raises(ValueError, match="from_json: invalid JSON"):
             evaluate_expression(
                 "{{ " + " or ".join(["false"] * count) + " or " + failing + " }}",
@@ -491,8 +520,13 @@ class TestExpressions:
         assert evaluate_expression("{{ inputs.mode == 'read and write' }}", ctx) is True
         assert evaluate_expression("{{ inputs.mode == 'read or write' }}", ctx) is False
         left_ctx = StepContext(inputs={"x": "approve or reject"})
-        assert evaluate_expression("{{ 'approve or reject' == inputs.x }}", left_ctx) is True
-        assert evaluate_expression("{{ 'cat' in 'cat and dog' }}", StepContext()) is True
+        assert (
+            evaluate_expression("{{ 'approve or reject' == inputs.x }}", left_ctx)
+            is True
+        )
+        assert (
+            evaluate_expression("{{ 'cat' in 'cat and dog' }}", StepContext()) is True
+        )
 
         assert evaluate_condition("{{ 'done' == 'failed' }}", StepContext()) is False
         assert evaluate_condition("{{ 'done' == 'done' }}", StepContext()) is True
@@ -502,9 +536,16 @@ class TestExpressions:
 
         plain = StepContext(inputs={"a": 1, "b": 2, "mode": "read"})
         assert evaluate_expression("{{ inputs.mode == 'read' }}", plain) is True
-        assert evaluate_expression("{{ inputs.a == 1 and inputs.b == 2 }}", plain) is True
-        assert evaluate_expression("{{ inputs.a == 9 or inputs.b == 2 }}", plain) is True
-        assert evaluate_expression("{{ inputs.missing | default('a and b') }}", plain) == "a and b"
+        assert (
+            evaluate_expression("{{ inputs.a == 1 and inputs.b == 2 }}", plain) is True
+        )
+        assert (
+            evaluate_expression("{{ inputs.a == 9 or inputs.b == 2 }}", plain) is True
+        )
+        assert (
+            evaluate_expression("{{ inputs.missing | default('a and b') }}", plain)
+            == "a and b"
+        )
 
     def test_pipe_detection_is_quote_aware(self):
         from specify_cli.workflows.expressions import evaluate_expression
@@ -512,15 +553,27 @@ class TestExpressions:
 
         ctx = StepContext(inputs={"x": "a|b"})
         assert evaluate_expression("{{ inputs.x == 'a|b' }}", ctx) is True
-        assert evaluate_expression("{{ inputs.x == 'a|b' }}", StepContext(inputs={"x": "z"})) is False
-        assert evaluate_expression("{{ 'a|b' in inputs.s }}", StepContext(inputs={"s": "x a|b y"})) is True
+        assert (
+            evaluate_expression(
+                "{{ inputs.x == 'a|b' }}", StepContext(inputs={"x": "z"})
+            )
+            is False
+        )
+        assert (
+            evaluate_expression(
+                "{{ 'a|b' in inputs.s }}", StepContext(inputs={"s": "x a|b y"})
+            )
+            is True
+        )
         assert evaluate_expression("{{ 'a|b|c' }}", StepContext()) == "a|b|c"
 
         ctx2 = StepContext(inputs={"items": ["a", "b"], "s": "xabz"})
         assert evaluate_expression("{{ inputs.missing | default('y') }}", ctx2) == "y"
         assert evaluate_expression('{{ inputs.items | join("-") }}', ctx2) == "a-b"
         assert evaluate_expression("{{ inputs.s | contains('ab') }}", ctx2) is True
-        assert evaluate_expression("{{ inputs.missing | default('a|b') }}", ctx2) == "a|b"
+        assert (
+            evaluate_expression("{{ inputs.missing | default('a|b') }}", ctx2) == "a|b"
+        )
 
     def test_membership_against_non_iterable_is_false_not_error(self):
         from specify_cli.workflows.expressions import (
@@ -531,8 +584,14 @@ class TestExpressions:
 
         ctx = StepContext(inputs={"tag": "x", "count": 5, "ratio": 1.5, "flag": True})
         for right in ("count", "ratio", "flag", "missing"):
-            assert evaluate_expression(f"{{{{ inputs.tag in inputs.{right} }}}}", ctx) is False
-            assert evaluate_expression(f"{{{{ inputs.tag not in inputs.{right} }}}}", ctx) is True
+            assert (
+                evaluate_expression(f"{{{{ inputs.tag in inputs.{right} }}}}", ctx)
+                is False
+            )
+            assert (
+                evaluate_expression(f"{{{{ inputs.tag not in inputs.{right} }}}}", ctx)
+                is True
+            )
         assert evaluate_condition("{{ inputs.tag in inputs.count }}", ctx) is False
 
         ok = StepContext(inputs={"items": ["x", "y"], "s": "xyz"})
@@ -545,7 +604,10 @@ class TestExpressions:
         from specify_cli.workflows.base import StepContext
 
         ctx = StepContext()
-        assert evaluate_expression("{{ inputs.missing | default('fallback') }}", ctx) == "fallback"
+        assert (
+            evaluate_expression("{{ inputs.missing | default('fallback') }}", ctx)
+            == "fallback"
+        )
 
     def test_filter_join(self):
         from specify_cli.workflows.expressions import evaluate_expression
@@ -613,17 +675,20 @@ class TestExpressions:
         with pytest.raises(ValueError, match="from_json: invalid JSON"):
             evaluate_condition("{{ inputs.payload | from_json }}", ctx)
 
-    @pytest.mark.parametrize(("payload", "expected"), [
-        ('"NaN"', "NaN"),
-        ('["Infinity", "-Infinity"]', ["Infinity", "-Infinity"]),
-        ('{"NaN": "Infinity"}', {"NaN": "Infinity"}),
-        ("0", 0),
-        ("-1.5", -1.5),
-        ("1e3", 1000.0),
-        ("null", None),
-        ("true", True),
-        ('{"values": [0, 1.5, null]}', {"values": [0, 1.5, None]}),
-    ])
+    @pytest.mark.parametrize(
+        ("payload", "expected"),
+        [
+            ('"NaN"', "NaN"),
+            ('["Infinity", "-Infinity"]', ["Infinity", "-Infinity"]),
+            ('{"NaN": "Infinity"}', {"NaN": "Infinity"}),
+            ("0", 0),
+            ("-1.5", -1.5),
+            ("1e3", 1000.0),
+            ("null", None),
+            ("true", True),
+            ('{"values": [0, 1.5, null]}', {"values": [0, 1.5, None]}),
+        ],
+    )
     def test_filter_from_json_preserves_valid_json(self, payload, expected):
         from specify_cli.workflows.expressions import evaluate_expression
         from specify_cli.workflows.base import StepContext
@@ -644,14 +709,10 @@ class TestExpressions:
             "from_json ('x')",
         ):
             with pytest.raises(ValueError, match="from_json: expected"):
-                evaluate_expression(
-                    "{{ steps.emit.output.stdout | " + bad + " }}", ctx
-                )
+                evaluate_expression("{{ steps.emit.output.stdout | " + bad + " }}", ctx)
         for bad in ("from_json)", "from_json extra", "from_json 'x'"):
             with pytest.raises(ValueError, match="invalid expression"):
-                evaluate_expression(
-                    "{{ steps.emit.output.stdout | " + bad + " }}", ctx
-                )
+                evaluate_expression("{{ steps.emit.output.stdout | " + bad + " }}", ctx)
 
     def test_filter_upper_and_lower(self):
         from specify_cli.workflows.expressions import evaluate_expression
@@ -663,8 +724,15 @@ class TestExpressions:
         assert evaluate_expression("{{ inputs.empty | upper }}", ctx) == ""
         assert evaluate_expression("{{ inputs.empty | lower }}", ctx) == ""
         assert evaluate_expression("{{ inputs.mixed | upper }}", ctx) == "ABC"
-        assert evaluate_expression("{{ inputs.uni | upper }}", StepContext(inputs={"uni": "café"})) == "CAFÉ"
-        assert evaluate_expression("{{ inputs.s | upper | lower }}", ctx) == "hello world"
+        assert (
+            evaluate_expression(
+                "{{ inputs.uni | upper }}", StepContext(inputs={"uni": "café"})
+            )
+            == "CAFÉ"
+        )
+        assert (
+            evaluate_expression("{{ inputs.s | upper | lower }}", ctx) == "hello world"
+        )
 
     def test_filter_upper_rejects_non_string(self):
         import pytest
@@ -699,12 +767,27 @@ class TestExpressions:
                 "trailing": "a,b,",
             }
         )
-        assert evaluate_expression("{{ inputs.csv | split(',') }}", ctx) == ["a", "b", "c"]
-        assert evaluate_expression("{{ inputs.multi | split('::') }}", ctx) == ["x", "y", "z"]
+        assert evaluate_expression("{{ inputs.csv | split(',') }}", ctx) == [
+            "a",
+            "b",
+            "c",
+        ]
+        assert evaluate_expression("{{ inputs.multi | split('::') }}", ctx) == [
+            "x",
+            "y",
+            "z",
+        ]
         assert evaluate_expression("{{ inputs.empty | split(',') }}", ctx) == [""]
         assert evaluate_expression("{{ inputs.nodelim | split(',') }}", ctx) == ["abc"]
-        assert evaluate_expression("{{ inputs.trailing | split(',') }}", ctx) == ["a", "b", ""]
-        assert evaluate_expression("{{ inputs.csv | split(',') | join('-') }}", ctx) == "a-b-c"
+        assert evaluate_expression("{{ inputs.trailing | split(',') }}", ctx) == [
+            "a",
+            "b",
+            "",
+        ]
+        assert (
+            evaluate_expression("{{ inputs.csv | split(',') | join('-') }}", ctx)
+            == "a-b-c"
+        )
 
     def test_filter_split_rejects_non_string_inputs(self):
         import pytest
@@ -742,7 +825,13 @@ class TestExpressions:
         assert evaluate_expression("{{ inputs.empty_list | length }}", ctx) == 0
         assert evaluate_expression("{{ inputs.s | length }}", ctx) == 5
         assert evaluate_expression("{{ inputs.empty_str | length }}", ctx) == 0
-        assert evaluate_expression("{{ inputs.csv_len | length }}", StepContext(inputs={"csv_len": "a,b,c"})) == 5
+        assert (
+            evaluate_expression(
+                "{{ inputs.csv_len | length }}",
+                StepContext(inputs={"csv_len": "a,b,c"}),
+            )
+            == 5
+        )
         assert evaluate_expression("{{ inputs.s | split('l') | length }}", ctx) == 3
 
     def test_filter_length_drives_conditions(self):
@@ -782,7 +871,9 @@ class TestExpressions:
                 "uni": "café",
             }
         )
-        assert evaluate_expression("{{ inputs.obj | to_json }}", ctx) == '{"a": 1, "b": 2}'
+        assert (
+            evaluate_expression("{{ inputs.obj | to_json }}", ctx) == '{"a": 1, "b": 2}'
+        )
         assert evaluate_expression("{{ inputs.items | to_json }}", ctx) == "[1, 2, 3]"
         assert evaluate_expression("{{ inputs.s | to_json }}", ctx) == '"hi"'
         assert evaluate_expression("{{ inputs.n | to_json }}", ctx) == "3"
@@ -798,12 +889,15 @@ class TestExpressions:
             inputs={"obj": {"items": [1, 2, 3]}},
             steps={"emit": {"output": {"stdout": '{"items": [1, 2, 3]}'}}},
         )
-        assert evaluate_expression(
-            "{{ steps.emit.output.stdout | from_json | to_json }}", ctx
-        ) == '{"items": [1, 2, 3]}'
-        assert evaluate_expression(
-            "{{ inputs.obj | to_json | from_json }}", ctx
-        ) == {"items": [1, 2, 3]}
+        assert (
+            evaluate_expression(
+                "{{ steps.emit.output.stdout | from_json | to_json }}", ctx
+            )
+            == '{"items": [1, 2, 3]}'
+        )
+        assert evaluate_expression("{{ inputs.obj | to_json | from_json }}", ctx) == {
+            "items": [1, 2, 3]
+        }
 
     def test_filter_to_json_rejects_non_serializable(self):
         import pytest
@@ -883,14 +977,10 @@ class TestExpressions:
         for fname in ("from_json", "upper", "lower", "length", "to_json"):
             for bad in (fname + "()", fname + "('x')"):
                 with pytest.raises(ValueError, match=fname + ": expected"):
-                    evaluate_expression(
-                        "{{ inputs.s | " + bad + " }}", ctx
-                    )
+                    evaluate_expression("{{ inputs.s | " + bad + " }}", ctx)
             for bad in (fname + ")", fname + " extra"):
                 with pytest.raises(ValueError, match="invalid expression"):
-                    evaluate_expression(
-                        "{{ inputs.s | " + bad + " }}", ctx
-                    )
+                    evaluate_expression("{{ inputs.s | " + bad + " }}", ctx)
 
     def test_filter_unknown_name_raises(self):
         import pytest
@@ -960,20 +1050,20 @@ class TestExpressions:
             },
             steps={"emit": {"output": {"stdout": '{"n": 1}'}}},
         )
-        assert (
-            evaluate_expression("{{ inputs.missing | default('fb') }}", ctx) == "fb"
-        )
+        assert evaluate_expression("{{ inputs.missing | default('fb') }}", ctx) == "fb"
         assert evaluate_expression("{{ inputs.tags | join(', ') }}", ctx) == "a, b, c"
         assert evaluate_expression("{{ inputs.rows | map('id') }}", ctx) == ["a", "b"]
-        assert (
-            evaluate_expression("{{ inputs.text | contains('world') }}", ctx) is True
-        )
+        assert evaluate_expression("{{ inputs.text | contains('world') }}", ctx) is True
         assert evaluate_expression(
             "{{ steps.emit.output.stdout | from_json }}", ctx
         ) == {"n": 1}
         assert evaluate_expression("{{ inputs.text | upper }}", ctx) == "HELLO WORLD"
         assert evaluate_expression("{{ inputs.text | lower }}", ctx) == "hello world"
-        assert evaluate_expression("{{ inputs.csv | split(',') }}", ctx) == ["a", "b", "c"]
+        assert evaluate_expression("{{ inputs.csv | split(',') }}", ctx) == [
+            "a",
+            "b",
+            "c",
+        ]
         assert evaluate_expression("{{ inputs.tags | length }}", ctx) == 3
         assert evaluate_expression("{{ inputs.obj | to_json }}", ctx) == '{"n": 1}'
 
@@ -1073,15 +1163,16 @@ class TestExpressions:
         assert evaluate_expression('{{ inputs.tags | join(", ") }}', ctx) == "a, b"
         assert evaluate_expression('{{ inputs.tags | join(",") }}', ctx) == "a,b"
         assert (
-            evaluate_expression('{{ inputs.missing | default("a, b") }}', ctx)
-            == "a, b"
+            evaluate_expression('{{ inputs.missing | default("a, b") }}', ctx) == "a, b"
         )
-        assert evaluate_expression(
-            "{{ inputs.missing | default([1, 2]) }}", ctx
-        ) == [1, 2]
-        assert evaluate_expression(
-            "{{ inputs.missing | default([1,2]) }}", ctx
-        ) == [1, 2]
+        assert evaluate_expression("{{ inputs.missing | default([1, 2]) }}", ctx) == [
+            1,
+            2,
+        ]
+        assert evaluate_expression("{{ inputs.missing | default([1,2]) }}", ctx) == [
+            1,
+            2,
+        ]
         assert evaluate_expression("{{ inputs.missing | default([]) }}", ctx) == []
 
     def test_multi_argument_after_a_literal_is_still_rejected(self):
@@ -1116,9 +1207,7 @@ class TestExpressions:
         with pytest.raises(ValueError, match="ambiguous filter precedence"):
             evaluate_expression("{{ inputs.count > inputs.limit | default(5) }}", ctx)
         with pytest.raises(ValueError, match="ambiguous filter precedence"):
-            evaluate_expression(
-                '{{ inputs.name == inputs.other | default("x") }}', ctx
-            )
+            evaluate_expression('{{ inputs.name == inputs.other | default("x") }}', ctx)
         with pytest.raises(ValueError, match="ambiguous filter precedence"):
             evaluate_expression("{{ inputs.a and inputs.b | default(1) }}", ctx)
 
@@ -1172,9 +1261,7 @@ class TestExpressions:
             }
         )
         assert (
-            evaluate_expression(
-                "{{ inputs.rows | map('name') | join(', ') }}", ctx
-            )
+            evaluate_expression("{{ inputs.rows | map('name') | join(', ') }}", ctx)
             == "a, b"
         )
         assert (
@@ -1198,9 +1285,7 @@ class TestExpressions:
 
         ctx = StepContext(inputs={"rows": [{"name": "a"}]})
         with pytest.raises(ValueError, match="unknown filter 'bogus'"):
-            evaluate_expression(
-                "{{ inputs.rows | map('name') | bogus }}", ctx
-            )
+            evaluate_expression("{{ inputs.rows | map('name') | bogus }}", ctx)
 
     def test_pipe_in_quoted_arg_is_not_a_filter_separator(self):
         from specify_cli.workflows.expressions import evaluate_expression
@@ -1208,10 +1293,7 @@ class TestExpressions:
 
         ctx = StepContext(inputs={"mode": "a|b", "tags": ["a|b", "c"]})
         assert evaluate_expression("{{ inputs.mode == 'a|b' }}", ctx) is True
-        assert (
-            evaluate_expression("{{ inputs.tags | join(' | ') }}", ctx)
-            == "a|b | c"
-        )
+        assert evaluate_expression("{{ inputs.tags | join(' | ') }}", ctx) == "a|b | c"
 
     def test_condition_evaluation(self):
         from specify_cli.workflows.expressions import evaluate_condition
@@ -1299,8 +1381,14 @@ class TestExpressions:
 
         ctx = StepContext(inputs={"a": True, "b": False, "c": True, "n": 5})
 
-        assert evaluate_expression("{{ (inputs.a or inputs.b) and inputs.c }}", ctx) is True
-        assert evaluate_expression("{{ (inputs.b or inputs.b) and inputs.c }}", ctx) is False
+        assert (
+            evaluate_expression("{{ (inputs.a or inputs.b) and inputs.c }}", ctx)
+            is True
+        )
+        assert (
+            evaluate_expression("{{ (inputs.b or inputs.b) and inputs.c }}", ctx)
+            is False
+        )
         assert evaluate_expression("{{ (inputs.n) }}", ctx) == 5
         assert evaluate_expression("{{ (inputs.n > 1) }}", ctx) is True
         assert evaluate_expression("{{ ((inputs.n)) }}", ctx) == 5
@@ -1335,7 +1423,13 @@ class TestExpressions:
         from specify_cli.workflows.base import StepContext
 
         ctx = StepContext(
-            inputs={"a": True, "b": False, "c": True, "mode": "fast", "tags": ["x", "y"]}
+            inputs={
+                "a": True,
+                "b": False,
+                "c": True,
+                "mode": "fast",
+                "tags": ["x", "y"],
+            }
         )
         assert evaluate_expression(expression, ctx) is expected
 
@@ -1372,7 +1466,9 @@ class TestExpressions:
         from specify_cli.workflows.base import StepContext
 
         ctx = StepContext(
-            steps={"tasks": {"output": {"task_list": [{"file": "a.md"}, {"file": "b.md"}]}}}
+            steps={
+                "tasks": {"output": {"task_list": [{"file": "a.md"}, {"file": "b.md"}]}}
+            }
         )
         result = evaluate_expression("{{ steps.tasks.output.task_list[0].file }}", ctx)
         assert result == "a.md"
@@ -1388,11 +1484,21 @@ class TestExpressions:
         from specify_cli.workflows.base import StepContext
 
         ctx = StepContext(
-            steps={"tasks": {"output": {"task_list": [{"file": "a.md"}, {"file": "b.md"}]}}}
+            steps={
+                "tasks": {"output": {"task_list": [{"file": "a.md"}, {"file": "b.md"}]}}
+            }
         )
-        assert evaluate_expression("{{ steps.tasks.output.task_list[-1].file }}", ctx) == "b.md"
-        assert evaluate_expression("{{ steps.tasks.output.task_list[-2].file }}", ctx) == "a.md"
-        assert evaluate_expression("{{ steps.tasks.output.task_list[-3] }}", ctx) is None
+        assert (
+            evaluate_expression("{{ steps.tasks.output.task_list[-1].file }}", ctx)
+            == "b.md"
+        )
+        assert (
+            evaluate_expression("{{ steps.tasks.output.task_list[-2].file }}", ctx)
+            == "a.md"
+        )
+        assert (
+            evaluate_expression("{{ steps.tasks.output.task_list[-3] }}", ctx) is None
+        )
         assert evaluate_expression("{{ steps.tasks.output.task_list[2] }}", ctx) is None
 
     def test_context_run_id_resolves(self):
@@ -1443,7 +1549,9 @@ class TestExpressions:
         from specify_cli.workflows.expressions import evaluate_expression
         from specify_cli.workflows.base import StepContext
 
-        ctx = StepContext(inputs={"n": 5, "s10": "10", "s9": "9", "lo": "alpha", "hi": "beta"})
+        ctx = StepContext(
+            inputs={"n": 5, "s10": "10", "s9": "9", "lo": "alpha", "hi": "beta"}
+        )
         assert evaluate_expression("{{ inputs.n >= 5 }}", ctx) is True
         assert evaluate_expression("{{ inputs.n <= 5 }}", ctx) is True
         assert evaluate_expression("{{ inputs.n >= 6 }}", ctx) is False
@@ -1492,7 +1600,10 @@ class TestExpressions:
 
     def test_null_literals(self):
         """``none``/``null`` (any case) resolve to ``None``, not to a path."""
-        from specify_cli.workflows.expressions import _collect_leaves, evaluate_expression
+        from specify_cli.workflows.expressions import (
+            _collect_leaves,
+            evaluate_expression,
+        )
         from specify_cli.workflows.base import StepContext
 
         ctx = StepContext()
@@ -1506,11 +1617,14 @@ class TestExpressions:
         from specify_cli.workflows.base import StepContext
 
         ctx = StepContext(
-            inputs={"rows": [{"result": {"status": "ok"}}, {"result": {"status": "bad"}}]}
+            inputs={
+                "rows": [{"result": {"status": "ok"}}, {"result": {"status": "bad"}}]
+            }
         )
-        assert evaluate_expression(
-            "{{ inputs.rows | map('result.status') }}", ctx
-        ) == ["ok", "bad"]
+        assert evaluate_expression("{{ inputs.rows | map('result.status') }}", ctx) == [
+            "ok",
+            "bad",
+        ]
         ctx_missing = StepContext(inputs={"rows": [{"result": {"status": "ok"}}, {}]})
         assert evaluate_expression(
             "{{ inputs.rows | map('result.status') }}", ctx_missing
@@ -1552,7 +1666,13 @@ class TestExpressions:
         from specify_cli.workflows.base import StepContext
 
         ctx = StepContext(
-            inputs={"arr": "[1, 2, 3]", "num": "42", "fnum": "1.5", "t": "true", "nl": "null"}
+            inputs={
+                "arr": "[1, 2, 3]",
+                "num": "42",
+                "fnum": "1.5",
+                "t": "true",
+                "nl": "null",
+            }
         )
         assert evaluate_expression("{{ inputs.arr | from_json }}", ctx) == [1, 2, 3]
         assert evaluate_expression("{{ inputs.num | from_json }}", ctx) == 42
@@ -1567,7 +1687,10 @@ class TestExpressions:
 
         ctx = StepContext(inputs={"tags": ["a", "b"], "sep": "-", "missing": None})
         assert evaluate_expression("{{ inputs.tags | join(inputs.sep) }}", ctx) == "a-b"
-        assert evaluate_expression("{{ inputs.missing | default(inputs.sep) }}", ctx) == "-"
+        assert (
+            evaluate_expression("{{ inputs.missing | default(inputs.sep) }}", ctx)
+            == "-"
+        )
 
     def test_boolean_precedence_without_parentheses(self):
         """``and`` binds tighter than ``or``, so grouping is only needed to
@@ -1577,8 +1700,13 @@ class TestExpressions:
         from specify_cli.workflows.base import StepContext
 
         ctx = StepContext(inputs={"a": True, "b": False, "c": False})
-        assert evaluate_expression("{{ inputs.a or inputs.b and inputs.c }}", ctx) is True
-        assert evaluate_expression("{{ (inputs.a or inputs.b) and inputs.c }}", ctx) is False
+        assert (
+            evaluate_expression("{{ inputs.a or inputs.b and inputs.c }}", ctx) is True
+        )
+        assert (
+            evaluate_expression("{{ (inputs.a or inputs.b) and inputs.c }}", ctx)
+            is False
+        )
 
     def test_comparisons_share_one_level_and_group_left_to_right(self):
         """No comparison operator has priority over another.
@@ -1597,15 +1725,21 @@ class TestExpressions:
             inputs={"enabled": True, "count": 5, "mode": "x", "tags": ["x"]}
         )
         cases = [
-            ("inputs.enabled == inputs.count > 0",
-             "(inputs.enabled == inputs.count) > 0",
-             "inputs.enabled == (inputs.count > 0)"),
-            ("true == inputs.mode in inputs.tags",
-             "(true == inputs.mode) in inputs.tags",
-             "true == (inputs.mode in inputs.tags)"),
-            ("inputs.enabled != inputs.count >= 10",
-             "(inputs.enabled != inputs.count) >= 10",
-             "inputs.enabled != (inputs.count >= 10)"),
+            (
+                "inputs.enabled == inputs.count > 0",
+                "(inputs.enabled == inputs.count) > 0",
+                "inputs.enabled == (inputs.count > 0)",
+            ),
+            (
+                "true == inputs.mode in inputs.tags",
+                "(true == inputs.mode) in inputs.tags",
+                "true == (inputs.mode in inputs.tags)",
+            ),
+            (
+                "inputs.enabled != inputs.count >= 10",
+                "(inputs.enabled != inputs.count) >= 10",
+                "inputs.enabled != (inputs.count >= 10)",
+            ),
             ("1 < 2 < 3", "(1 < 2) < 3", "1 < (2 < 3)"),
             ("3 > 2 > 1", "(3 > 2) > 1", "3 > (2 > 1)"),
         ]
@@ -1614,9 +1748,10 @@ class TestExpressions:
             assert result == evaluate_expression("{{ " + left + " }}", ctx), plain
             assert result != evaluate_expression("{{ " + right + " }}", ctx), plain
         assert evaluate_expression("{{ not inputs.count > 9 }}", ctx) is True
-        assert evaluate_expression(
-            "{{ inputs.count > 9 or inputs.mode == 'x' }}", ctx
-        ) is True
+        assert (
+            evaluate_expression("{{ inputs.count > 9 or inputs.mode == 'x' }}", ctx)
+            is True
+        )
 
     def test_number_literal_forms(self):
         """Every number form the former engine read through ``int()``/``float()``.
@@ -1629,9 +1764,17 @@ class TestExpressions:
 
         ctx = StepContext(inputs={"ratio": 0.7})
         for text, expected in [
-            ("5", 5), ("-5", -5), ("+5", 5), ("1_000", 1000),
-            ("0.5", 0.5), (".5", 0.5), ("-.5", -0.5), ("5.", 5.0),
-            ("1.5e3", 1500.0), (".5E-1", 0.05), ("1_000.5", 1000.5),
+            ("5", 5),
+            ("-5", -5),
+            ("+5", 5),
+            ("1_000", 1000),
+            ("0.5", 0.5),
+            (".5", 0.5),
+            ("-.5", -0.5),
+            ("5.", 5.0),
+            ("1.5e3", 1500.0),
+            (".5E-1", 0.05),
+            ("1_000.5", 1000.5),
         ]:
             result = evaluate_expression("{{ " + text + " }}", ctx)
             assert result == expected and type(result) is type(expected), text
@@ -1678,9 +1821,10 @@ class TestExpressions:
         assert evaluate_expression("{{ inputs.a == not inputs.b }}", ctx) is True
         assert evaluate_expression("{{ inputs.a != not inputs.b }}", ctx) is False
         assert evaluate_expression("{{ inputs.b == not not inputs.b }}", ctx) is True
-        assert evaluate_expression(
-            "{{ inputs.a == not inputs.b and inputs.a }}", ctx
-        ) is False
+        assert (
+            evaluate_expression("{{ inputs.a == not inputs.b and inputs.a }}", ctx)
+            is False
+        )
         with pytest.raises(ValueError, match="unexpected end of text"):
             evaluate_expression("{{ inputs.a == not }}", ctx)
         with pytest.raises(ValueError, match="ambiguous filter precedence"):
@@ -1694,9 +1838,13 @@ class TestExpressions:
         from specify_cli.workflows.base import StepContext
 
         ctx = StepContext(inputs={"s": "hi", "n": None})
-        with pytest.raises(ValueError, match=r"upper: expected '\| upper' with no arguments"):
+        with pytest.raises(
+            ValueError, match=r"upper: expected '\| upper' with no arguments"
+        ):
             evaluate_expression("{{ inputs.s | upper(inputs.n | split(',')) }}", ctx)
-        with pytest.raises(ValueError, match="filter 'join' used in an unsupported form"):
+        with pytest.raises(
+            ValueError, match="filter 'join' used in an unsupported form"
+        ):
             evaluate_expression("{{ inputs.s | join(inputs.n | upper, 1) }}", ctx)
         with pytest.raises(ValueError, match="unknown filter 'nope'"):
             evaluate_expression("{{ inputs.s | nope(inputs.n | upper) }}", ctx)
@@ -1738,7 +1886,14 @@ class TestExpressions:
         with pytest.raises(ValueError, match="unexpected character ':'"):
             evaluate_expression("{{ inputs.weird:key }}", ctx)
         assert evaluate_expression("{{ inputs.ok-key }}", ctx) == "v"
-        for text in ("and", "or", "in", "not in", "inputs.a == and", "inputs.a and or inputs.b"):
+        for text in (
+            "and",
+            "or",
+            "in",
+            "not in",
+            "inputs.a == and",
+            "inputs.a and or inputs.b",
+        ):
             with pytest.raises(ValueError, match="invalid expression"):
                 evaluate_expression("{{ " + text + " }}", ctx)
 
@@ -1764,10 +1919,10 @@ class TestExpressions:
         from specify_cli.workflows.expressions import evaluate_expression
         from specify_cli.workflows.base import StepContext
 
-        ctx = StepContext(
-            steps={"emit": {"output": {"file": "a.md"}}}, item="row-1"
+        ctx = StepContext(steps={"emit": {"output": {"file": "a.md"}}}, item="row-1")
+        assert (
+            evaluate_expression("file={{ steps.emit.output.file }}", ctx) == "file=a.md"
         )
-        assert evaluate_expression("file={{ steps.emit.output.file }}", ctx) == "file=a.md"
         assert evaluate_expression("item={{ item }}", ctx) == "item=row-1"
 
     def test_empty_expression_block_is_empty_string(self):
@@ -1806,12 +1961,12 @@ class TestExpressions:
         assert evaluate_expression("{{ inputs.missing|default('y') }}", ctx) == "y"
 
 
-
 class TestBuildExecArgs:
     """Test build_exec_args for CLI-based integrations."""
 
     def test_claude_exec_args(self):
         from specify_cli.integrations.claude import ClaudeIntegration
+
         impl = ClaudeIntegration()
         args = impl.build_exec_args("do stuff", model="sonnet-4")
         assert args[0] == "claude"
@@ -1823,6 +1978,7 @@ class TestBuildExecArgs:
 
     def test_gemini_exec_args(self):
         from specify_cli.integrations.gemini import GeminiIntegration
+
         impl = GeminiIntegration()
         args = impl.build_exec_args("do stuff", model="gemini-2.5-pro")
         assert args[0] == "gemini"
@@ -1832,6 +1988,7 @@ class TestBuildExecArgs:
 
     def test_codex_exec_args(self):
         from specify_cli.integrations.codex import CodexIntegration
+
         impl = CodexIntegration()
         args = impl.build_exec_args("do stuff")
         assert args[0] == "codex"
@@ -1842,7 +1999,11 @@ class TestBuildExecArgs:
     def test_copilot_exec_args(self, monkeypatch):
         monkeypatch.delenv("SPECKIT_COPILOT_ALLOW_ALL_TOOLS", raising=False)
         monkeypatch.delenv("SPECKIT_ALLOW_ALL_TOOLS", raising=False)
-        from specify_cli.integrations.copilot import CopilotIntegration, _copilot_executable
+        from specify_cli.integrations.copilot import (
+            CopilotIntegration,
+            _copilot_executable,
+        )
+
         impl = CopilotIntegration()
         args = impl.build_exec_args("do stuff", model="claude-sonnet-4-20250514")
         assert args[0] == _copilot_executable()
@@ -1854,6 +2015,7 @@ class TestBuildExecArgs:
         monkeypatch.setenv("SPECKIT_COPILOT_ALLOW_ALL_TOOLS", "0")
         monkeypatch.delenv("SPECKIT_ALLOW_ALL_TOOLS", raising=False)
         from specify_cli.integrations.copilot import CopilotIntegration
+
         impl = CopilotIntegration()
         args = impl.build_exec_args("do stuff")
         assert "--yolo" not in args
@@ -1863,6 +2025,7 @@ class TestBuildExecArgs:
         monkeypatch.setenv("SPECKIT_ALLOW_ALL_TOOLS", "0")
         import warnings
         from specify_cli.integrations.copilot import CopilotIntegration
+
         impl = CopilotIntegration()
         with warnings.catch_warnings(record=True) as w:
             warnings.simplefilter("always")
@@ -1878,23 +2041,27 @@ class TestBuildExecArgs:
         monkeypatch.setenv("SPECKIT_COPILOT_ALLOW_ALL_TOOLS", "1")
         monkeypatch.setenv("SPECKIT_ALLOW_ALL_TOOLS", "0")
         from specify_cli.integrations.copilot import CopilotIntegration
+
         impl = CopilotIntegration()
         args = impl.build_exec_args("do stuff")
         assert "--yolo" in args
 
     def test_ide_only_returns_none(self):
         from specify_cli.integrations.kilocode import KilocodeIntegration
+
         impl = KilocodeIntegration()
         assert impl.build_exec_args("test") is None
 
     def test_no_model_omits_flag(self):
         from specify_cli.integrations.claude import ClaudeIntegration
+
         impl = ClaudeIntegration()
         args = impl.build_exec_args("do stuff", model=None)
         assert "--model" not in args
 
     def test_no_json_omits_flag(self):
         from specify_cli.integrations.claude import ClaudeIntegration
+
         impl = ClaudeIntegration()
         args = impl.build_exec_args("do stuff", output_json=False)
         assert "--output-format" not in args
@@ -1907,7 +2074,6 @@ class TestBuildExecArgs:
         assert args[0:3] == ["acli", "rovodev", "run"]
         assert args[3] == "/speckit.plan add OAuth"
         assert "--output-schema" in args
-
 
 
 class TestCommandStep:
@@ -1928,7 +2094,9 @@ class TestCommandStep:
             "command": "speckit.specify",
             "input": {"args": "{{ inputs.name }}"},
         }
-        with patch("specify_cli.workflows.step.command.shutil.which", return_value=None):
+        with patch(
+            "specify_cli.workflows.step.command.shutil.which", return_value=None
+        ):
             result = step.execute(config, ctx)
         assert result.status == StepStatus.FAILED
         assert result.output["command"] == "speckit.specify"
@@ -1947,9 +2115,7 @@ class TestCommandStep:
             calls.append((args, kwargs))
             return type("Result", (), {"returncode": 0})()
 
-        monkeypatch.delenv(
-            "SPECKIT_INTEGRATION_DOCKER_AGENT_EXTRA_ARGS", raising=False
-        )
+        monkeypatch.delenv("SPECKIT_INTEGRATION_DOCKER_AGENT_EXTRA_ARGS", raising=False)
         monkeypatch.setattr(
             "shutil.which",
             lambda name: (
@@ -2045,9 +2211,7 @@ class TestCommandStep:
             calls.append(args)
             return type("Result", (), {"returncode": 0})()
 
-        monkeypatch.delenv(
-            "SPECKIT_INTEGRATION_DOCKER_AGENT_EXTRA_ARGS", raising=False
-        )
+        monkeypatch.delenv("SPECKIT_INTEGRATION_DOCKER_AGENT_EXTRA_ARGS", raising=False)
         monkeypatch.setattr(
             "shutil.which",
             lambda name: (
@@ -2095,9 +2259,7 @@ class TestCommandStep:
 
         assert result.status is StepStatus.FAILED
         assert result.output["dispatched"] is False
-        assert "does not support per-step 'integration_options'" in (
-            result.error or ""
-        )
+        assert "does not support per-step 'integration_options'" in (result.error or "")
         assert "saftey" in (result.error or "")
 
     def test_validate_rejects_malformed_runtime_config(self):
@@ -2126,7 +2288,9 @@ class TestCommandStep:
                 "integration_options": {1: "root"},
             }
         )
-        assert any("'integration_args[0]' must be a string" in error for error in errors)
+        assert any(
+            "'integration_args[0]' must be a string" in error for error in errors
+        )
         assert any("keys must be strings" in error for error in errors)
 
     def test_try_dispatch_resolves_rovodev_via_acli(self, tmp_path):
@@ -2151,9 +2315,13 @@ class TestCommandStep:
         mock_result.stdout = ""
         mock_result.stderr = ""
 
-        with patch("specify_cli.workflows.step.command.shutil.which",
-                    lambda name: "/usr/bin/acli" if name == "acli" else None), \
-             patch("subprocess.run", return_value=mock_result):
+        with (
+            patch(
+                "specify_cli.workflows.step.command.shutil.which",
+                lambda name: "/usr/bin/acli" if name == "acli" else None,
+            ),
+            patch("subprocess.run", return_value=mock_result),
+        ):
             result = step.execute(config, ctx)
 
         assert result.status == StepStatus.COMPLETED
@@ -2177,8 +2345,20 @@ class TestCommandStep:
             assert any("'input' must be a mapping" in e for e in errs), bad
         errs = step.validate({"id": "c", "command": "/x", "options": 42})
         assert any("'options' must be a mapping" in e for e in errs)
-        assert step.validate({"id": "c", "command": "/x", "input": {"args": "y"}, "options": {"k": 1}}) == []
-        res_in = step.execute({"id": "c", "command": "echo", "input": None}, StepContext())
+        assert (
+            step.validate(
+                {
+                    "id": "c",
+                    "command": "/x",
+                    "input": {"args": "y"},
+                    "options": {"k": 1},
+                }
+            )
+            == []
+        )
+        res_in = step.execute(
+            {"id": "c", "command": "echo", "input": None}, StepContext()
+        )
         assert res_in.status is StepStatus.FAILED
         assert "'input' must be a mapping" in (res_in.error or "")
         res_opt = step.execute(
@@ -2210,17 +2390,23 @@ class TestCommandStep:
         from specify_cli.workflows.step.command import CommandStep
 
         step = CommandStep()
-        assert step.validate(
-            {"id": "c", "command": "/x", "integration": None, "model": None}
-        ) == []
-        assert step.validate(
-            {
-                "id": "c",
-                "command": "/x",
-                "integration": "{{ inputs.agent }}",
-                "model": "{{ inputs.model }}",
-            }
-        ) == []
+        assert (
+            step.validate(
+                {"id": "c", "command": "/x", "integration": None, "model": None}
+            )
+            == []
+        )
+        assert (
+            step.validate(
+                {
+                    "id": "c",
+                    "command": "/x",
+                    "integration": "{{ inputs.agent }}",
+                    "model": "{{ inputs.model }}",
+                }
+            )
+            == []
+        )
 
     def test_validate_rejects_non_string_command(self):
         from specify_cli.workflows.step.command import CommandStep
@@ -2239,12 +2425,12 @@ class TestCommandStep:
 
         step = CommandStep()
         ctx = StepContext(default_integration="claude")
-        with patch("specify_cli.workflows.step.command.shutil.which",
-                   return_value="/usr/bin/claude"):
+        with patch(
+            "specify_cli.workflows.step.command.shutil.which",
+            return_value="/usr/bin/claude",
+        ):
             for bad in (None, ["a", "b"], 5, {"x": 1}):
-                result = step.execute(
-                    {"id": "c", "command": bad, "input": {}}, ctx
-                )
+                result = step.execute({"id": "c", "command": bad, "input": {}}, ctx)
                 assert result.status is StepStatus.FAILED, bad
                 assert "'command' must be a string" in (result.error or ""), bad
 
@@ -2263,7 +2449,12 @@ class TestCommandStep:
         assert res.status is StepStatus.FAILED
         assert "'integration' must be a string" in (res.error or "")
         res = step.execute(
-            {"id": "c", "command": "speckit.specify", "integration": "claude", "model": ["m"]},
+            {
+                "id": "c",
+                "command": "speckit.specify",
+                "integration": "claude",
+                "model": ["m"],
+            },
             StepContext(),
         )
         assert res.status is StepStatus.FAILED
@@ -2308,7 +2499,9 @@ class TestCommandStep:
             "integration": "gemini",
             "input": {},
         }
-        with patch("specify_cli.workflows.step.command.shutil.which", return_value=None):
+        with patch(
+            "specify_cli.workflows.step.command.shutil.which", return_value=None
+        ):
             result = step.execute(config, ctx)
         assert result.output["integration"] == "gemini"
 
@@ -2321,8 +2514,10 @@ class TestCommandStep:
 
         step = CommandStep()
         config = {
-            "id": "s", "command": "speckit.plan",
-            "integration": ["claude"], "input": {},
+            "id": "s",
+            "command": "speckit.plan",
+            "integration": ["claude"],
+            "input": {},
         }
         result = step.execute(config, StepContext())
         assert result.status == StepStatus.FAILED
@@ -2340,7 +2535,9 @@ class TestCommandStep:
             "model": "opus-4",
             "input": {},
         }
-        with patch("specify_cli.workflows.step.command.shutil.which", return_value=None):
+        with patch(
+            "specify_cli.workflows.step.command.shutil.which", return_value=None
+        ):
             result = step.execute(config, ctx)
         assert result.output["model"] == "opus-4"
 
@@ -2357,7 +2554,9 @@ class TestCommandStep:
             "options": {"thinking-budget": 32768},
             "input": {},
         }
-        with patch("specify_cli.workflows.step.command.shutil.which", return_value=None):
+        with patch(
+            "specify_cli.workflows.step.command.shutil.which", return_value=None
+        ):
             result = step.execute(config, ctx)
         assert result.output["options"]["max-tokens"] == 8000
         assert result.output["options"]["thinking-budget"] == 32768
@@ -2379,7 +2578,9 @@ class TestCommandStep:
             "command": "speckit.specify",
             "input": {"args": "{{ inputs.name }}"},
         }
-        with patch("specify_cli.workflows.step.command.shutil.which", return_value=None):
+        with patch(
+            "specify_cli.workflows.step.command.shutil.which", return_value=None
+        ):
             result = step.execute(config, ctx)
         assert result.status == StepStatus.FAILED
         assert result.output["dispatched"] is False
@@ -2408,9 +2609,17 @@ class TestCommandStep:
         mock_result.stdout = '{"result": "done"}'
         mock_result.stderr = ""
 
-        with patch("specify_cli.workflows.step.command.shutil.which", return_value="/usr/local/bin/claude"), \
-             patch("specify_cli.integrations.base.shutil.which", return_value="/usr/local/bin/claude"), \
-             patch("subprocess.run", return_value=mock_result) as mock_run:
+        with (
+            patch(
+                "specify_cli.workflows.step.command.shutil.which",
+                return_value="/usr/local/bin/claude",
+            ),
+            patch(
+                "specify_cli.integrations.base.shutil.which",
+                return_value="/usr/local/bin/claude",
+            ),
+            patch("subprocess.run", return_value=mock_result) as mock_run,
+        ):
             result = step.execute(config, ctx)
 
         assert result.status == StepStatus.COMPLETED
@@ -2452,15 +2661,25 @@ class TestCommandStep:
         mock_result.stdout = ""
         mock_result.stderr = ""
 
-        with patch("specify_cli.workflows.step.command.shutil.which", return_value="/usr/local/bin/claude"), \
-             patch("specify_cli.integrations.base.shutil.which", return_value="/usr/local/bin/claude"), \
-             patch("subprocess.run", return_value=mock_result) as mock_run:
+        with (
+            patch(
+                "specify_cli.workflows.step.command.shutil.which",
+                return_value="/usr/local/bin/claude",
+            ),
+            patch(
+                "specify_cli.integrations.base.shutil.which",
+                return_value="/usr/local/bin/claude",
+            ),
+            patch("subprocess.run", return_value=mock_result) as mock_run,
+        ):
             result = CommandStep().execute(config, ctx)
 
         assert result.status == StepStatus.COMPLETED
         assert mock_run.call_args[0][0][2] == expected_prompt
 
-    def test_dispatch_uses_executable_override_for_fallback_preflight(self, tmp_path, monkeypatch):
+    def test_dispatch_uses_executable_override_for_fallback_preflight(
+        self, tmp_path, monkeypatch
+    ):
         """Command preflight falls back to build_exec_args() argv[0]."""
         from unittest.mock import MagicMock, patch
         from specify_cli.workflows.step.command import CommandStep
@@ -2490,8 +2709,13 @@ class TestCommandStep:
         mock_result.stdout = '{"result": "done"}'
         mock_result.stderr = ""
 
-        with patch("specify_cli.workflows.step.command.shutil.which", side_effect=fake_which), \
-             patch("subprocess.run", return_value=mock_result) as mock_run:
+        with (
+            patch(
+                "specify_cli.workflows.step.command.shutil.which",
+                side_effect=fake_which,
+            ),
+            patch("subprocess.run", return_value=mock_result) as mock_run,
+        ):
             result = step.execute(config, ctx)
 
         assert result.status == StepStatus.COMPLETED
@@ -2524,9 +2748,17 @@ class TestCommandStep:
         mock_result.stdout = ""
         mock_result.stderr = "API error"
 
-        with patch("specify_cli.workflows.step.command.shutil.which", return_value="/usr/local/bin/claude"), \
-             patch("specify_cli.integrations.base.shutil.which", return_value="/usr/local/bin/claude"), \
-             patch("subprocess.run", return_value=mock_result):
+        with (
+            patch(
+                "specify_cli.workflows.step.command.shutil.which",
+                return_value="/usr/local/bin/claude",
+            ),
+            patch(
+                "specify_cli.integrations.base.shutil.which",
+                return_value="/usr/local/bin/claude",
+            ),
+            patch("subprocess.run", return_value=mock_result),
+        ):
             result = step.execute(config, ctx)
 
         assert result.status == StepStatus.FAILED
@@ -2567,7 +2799,9 @@ class TestPromptStep:
 
         step = PromptStep()
         config = {
-            "id": "p", "type": "prompt", "prompt": "do it",
+            "id": "p",
+            "type": "prompt",
+            "prompt": "do it",
             "integration": ["claude"],
         }
         result = step.execute(config, StepContext())
@@ -2629,9 +2863,13 @@ class TestPromptStep:
         mock_result.stdout = ""
         mock_result.stderr = ""
 
-        with patch("specify_cli.workflows.step.prompt.shutil.which",
-                    lambda name: "/usr/bin/acli" if name == "acli" else None), \
-             patch("subprocess.run", return_value=mock_result):
+        with (
+            patch(
+                "specify_cli.workflows.step.prompt.shutil.which",
+                lambda name: "/usr/bin/acli" if name == "acli" else None,
+            ),
+            patch("subprocess.run", return_value=mock_result),
+        ):
             result = step.execute(config, ctx)
 
         assert result.status == StepStatus.COMPLETED
@@ -2662,10 +2900,13 @@ class TestPromptStep:
         mock_result.stdout = ""
         mock_result.stderr = ""
 
-        with patch(
-            "specify_cli.workflows.step.prompt.shutil.which",
-            lambda name: resolved,
-        ), patch("subprocess.run", return_value=mock_result) as run:
+        with (
+            patch(
+                "specify_cli.workflows.step.prompt.shutil.which",
+                lambda name: resolved,
+            ),
+            patch("subprocess.run", return_value=mock_result) as run,
+        ):
             result = step.execute(config, ctx)
 
         assert result.status == StepStatus.COMPLETED
@@ -2694,15 +2935,22 @@ class TestPromptStep:
         mock_result.stdout = "Here is the explanation"
         mock_result.stderr = ""
 
-        with patch("specify_cli.workflows.step.prompt.shutil.which", return_value="/usr/local/bin/claude"), \
-             patch("subprocess.run", return_value=mock_result):
+        with (
+            patch(
+                "specify_cli.workflows.step.prompt.shutil.which",
+                return_value="/usr/local/bin/claude",
+            ),
+            patch("subprocess.run", return_value=mock_result),
+        ):
             result = step.execute(config, ctx)
 
         assert result.status == StepStatus.COMPLETED
         assert result.output["dispatched"] is True
         assert result.output["exit_code"] == 0
 
-    def test_dispatch_uses_executable_override_for_fallback_preflight(self, tmp_path, monkeypatch):
+    def test_dispatch_uses_executable_override_for_fallback_preflight(
+        self, tmp_path, monkeypatch
+    ):
         """Prompt preflight falls back to build_exec_args() argv[0]."""
         from unittest.mock import MagicMock, patch
         from specify_cli.workflows.step.prompt import PromptStep
@@ -2731,8 +2979,12 @@ class TestPromptStep:
         mock_result.stdout = "Here is the explanation"
         mock_result.stderr = ""
 
-        with patch("specify_cli.workflows.step.prompt.shutil.which", side_effect=fake_which), \
-             patch("subprocess.run", return_value=mock_result) as mock_run:
+        with (
+            patch(
+                "specify_cli.workflows.step.prompt.shutil.which", side_effect=fake_which
+            ),
+            patch("subprocess.run", return_value=mock_result) as mock_run,
+        ):
             result = step.execute(config, ctx)
 
         assert result.status == StepStatus.COMPLETED
@@ -2776,9 +3028,7 @@ class TestPromptStep:
         from specify_cli.workflows.step.prompt import PromptStep
 
         step = PromptStep()
-        errors = step.validate(
-            {"id": "p", "prompt": "Review {{ inputs.file }}"}
-        )
+        errors = step.validate({"id": "p", "prompt": "Review {{ inputs.file }}"})
         assert errors == []
 
     @pytest.mark.parametrize("bad", [["claude"], {"a": 1}, 5, True])
@@ -2802,17 +3052,23 @@ class TestPromptStep:
         from specify_cli.workflows.step.prompt import PromptStep
 
         step = PromptStep()
-        assert step.validate(
-            {"id": "p", "prompt": "hi", "integration": None, "model": None}
-        ) == []
-        assert step.validate(
-            {
-                "id": "p",
-                "prompt": "hi",
-                "integration": "{{ inputs.agent }}",
-                "model": "{{ inputs.model }}",
-            }
-        ) == []
+        assert (
+            step.validate(
+                {"id": "p", "prompt": "hi", "integration": None, "model": None}
+            )
+            == []
+        )
+        assert (
+            step.validate(
+                {
+                    "id": "p",
+                    "prompt": "hi",
+                    "integration": "{{ inputs.agent }}",
+                    "model": "{{ inputs.model }}",
+                }
+            )
+            == []
+        )
 
     def test_execute_non_string_integration_fails_loudly(self):
         """On an unvalidated run, an unhashable 'integration' would crash
@@ -2944,7 +3200,9 @@ class TestPromptStep:
         from specify_cli.workflows.step.prompt import PromptStep
 
         step = PromptStep()
-        ctx = StepContext(project_root="/fake/project/root", default_integration="dummy")
+        ctx = StepContext(
+            project_root="/fake/project/root", default_integration="dummy"
+        )
 
         mock_impl = MagicMock()
         mock_impl.key = "dummy"
@@ -2956,9 +3214,14 @@ class TestPromptStep:
         mock_result.stdout = ""
         mock_result.stderr = ""
 
-        with patch("specify_cli.integrations.get_integration", mock_get_integration), \
-             patch("specify_cli.workflows.step.prompt.shutil.which", return_value="/opt/dummy"), \
-             patch("subprocess.run", return_value=mock_result):
+        with (
+            patch("specify_cli.integrations.get_integration", mock_get_integration),
+            patch(
+                "specify_cli.workflows.step.prompt.shutil.which",
+                return_value="/opt/dummy",
+            ),
+            patch("subprocess.run", return_value=mock_result),
+        ):
             step.execute(
                 {"id": "p", "type": "prompt", "prompt": "hi", "integration": "dummy"},
                 ctx,
@@ -3021,8 +3284,9 @@ class TestShellStep:
     def test_validate_rejects_non_string_run(self, bad_run):
         """A non-string 'run' must be rejected at validation.
 
-        execute() str()-coerces run and invokes it under shell=True, so a
-        null or list run would otherwise run the Python repr as a command.
+        execute() str()-coerces run and invokes it through the platform shell's
+        explicit argv entry point, so a null or list run would otherwise run the
+        Python repr through that shell.
         """
         from specify_cli.workflows.step.shell import ShellStep
 
@@ -3093,68 +3357,26 @@ class TestShellStep:
         errors = step.validate({"id": "emit", "run": "exit 0", "output_format": "yaml"})
         assert any("'output_format' must be 'json'" in e for e in errors)
 
-    def test_configured_timeout_is_passed_to_subprocess(self, monkeypatch):
-        """A ``timeout:`` value on the step overrides the 300s default and is
-        threaded through to ``subprocess.run`` (issue #3327)."""
-        import subprocess
-
+    def test_configured_timeout_expires_real_subprocess(self):
         from specify_cli.workflows.step.shell import ShellStep
         from specify_cli.workflows.base import StepContext, StepStatus
 
-        captured: dict[str, object] = {}
+        import sys
+        from pathlib import Path
 
-        def fake_run(*args, **kwargs):
-            captured["timeout"] = kwargs.get("timeout")
-            return subprocess.CompletedProcess(
-                args=args[0] if args else "", returncode=0, stdout=b"", stderr=b""
-            )
-
-        monkeypatch.setattr(subprocess, "run", fake_run)
-        step = ShellStep()
-        result = step.execute(
-            {"id": "qa", "run": "echo hi", "timeout": 1800}, StepContext()
-        )
-        assert result.status == StepStatus.COMPLETED
-        assert captured["timeout"] == 1800
-
-    def test_default_timeout_preserved_when_omitted(self, monkeypatch):
-        """Omitting ``timeout:`` preserves the historical 300s default."""
-        import subprocess
-
-        from specify_cli.workflows.step.shell import ShellStep
         from specify_cli.workflows.base import StepContext
 
-        captured: dict[str, object] = {}
-
-        def fake_run(*args, **kwargs):
-            captured["timeout"] = kwargs.get("timeout")
-            return subprocess.CompletedProcess(
-                args=args[0] if args else "", returncode=0, stdout=b"", stderr=b""
-            )
-
-        monkeypatch.setattr(subprocess, "run", fake_run)
-        step = ShellStep()
-        step.execute({"id": "qa", "run": "echo hi"}, StepContext())
-        assert captured["timeout"] == 300
-
-    def test_timeout_error_reports_configured_value(self, monkeypatch):
-        """The timeout failure message reflects the configured duration, not a
-        hardcoded 300."""
-        import subprocess
-
-        from specify_cli.workflows.step.shell import ShellStep
-        from specify_cli.workflows.base import StepContext, StepStatus
-
-        def fake_run(*args, **kwargs):
-            raise subprocess.TimeoutExpired(cmd="echo hi", timeout=5)
-
-        monkeypatch.setattr(subprocess, "run", fake_run)
-        step = ShellStep()
-        result = step.execute(
-            {"id": "qa", "run": "echo hi", "timeout": 5}, StepContext()
+        command = (
+            f'"{sys.executable}" '
+            f'"{Path(__file__).parent / "fixtures/slow_command.py"}"'
+        )
+        result = ShellStep().execute(
+            {"id": "qa", "run": command, "timeout": 0.05}, StepContext()
         )
         assert result.status == StepStatus.FAILED
-        assert "5 seconds" in (result.error or "")
+        assert result.output["exit_code"] == -1
+        assert result.output["stderr"] == "timeout"
+        assert result.error == "Shell command timed out after 0.05 seconds."
 
     def test_execute_fails_cleanly_on_invalid_timeout(self, monkeypatch):
         """execute() must fail the step (not raise) on an invalid timeout even
@@ -3221,9 +3443,10 @@ class TestShellStep:
         step = ShellStep()
         for bad in (10**400, -(10**400)):
             errors = step.validate({"id": "qa", "run": "echo hi", "timeout": bad})
-            assert any(
-                "'timeout' must be a positive number" in e for e in errors
-            ), (bad, errors)
+            assert any("'timeout' must be a positive number" in e for e in errors), (
+                bad,
+                errors,
+            )
 
     def test_validate_workflow_reports_huge_int_timeout(self):
         """The huge-int timeout surfaces as a validation error end to end.
@@ -3279,6 +3502,7 @@ class TestShellStep:
             errors = step.validate({"id": "qa", "run": "echo hi", "timeout": good})
             assert not any("'timeout'" in e for e in errors)
 
+
 class _StubStdin:
     """Stdin stub exposing only a fixed ``isatty`` result.
 
@@ -3331,9 +3555,7 @@ class TestInitStep:
         from specify_cli.workflows.base import StepContext, StepStatus
 
         step = InitStep()
-        ctx = StepContext(
-            project_root=str(tmp_path), default_integration="copilot"
-        )
+        ctx = StepContext(project_root=str(tmp_path), default_integration="copilot")
         config = {"id": "bootstrap", "here": True, "script": "sh"}
         result = step.execute(config, ctx)
 
@@ -3346,9 +3568,7 @@ class TestInitStep:
         assert "--ignore-agent-tools" in argv
         assert (tmp_path / ".specify").is_dir()
 
-    def test_explicit_null_ignore_agent_tools_keeps_documented_default(
-        self, tmp_path
-    ):
+    def test_explicit_null_ignore_agent_tools_keeps_documented_default(self, tmp_path):
         """A bare ``ignore_agent_tools:`` must keep the documented default.
 
         The class docstring says "Because workflows run unattended, the step
@@ -3362,9 +3582,7 @@ class TestInitStep:
         from specify_cli.workflows.base import StepContext, StepStatus
 
         step = InitStep()
-        ctx = StepContext(
-            project_root=str(tmp_path), default_integration="copilot"
-        )
+        ctx = StepContext(project_root=str(tmp_path), default_integration="copilot")
         result = step.execute(
             {
                 "id": "bootstrap",
@@ -3384,9 +3602,7 @@ class TestInitStep:
         from specify_cli.workflows.base import StepContext
 
         step = InitStep()
-        ctx = StepContext(
-            project_root=str(tmp_path), default_integration="copilot"
-        )
+        ctx = StepContext(project_root=str(tmp_path), default_integration="copilot")
         result = step.execute(
             {
                 "id": "bootstrap",
@@ -3404,12 +3620,8 @@ class TestInitStep:
         from specify_cli.workflows.base import StepContext, StepStatus
 
         step = InitStep()
-        ctx = StepContext(
-            project_root=str(tmp_path), default_integration="copilot"
-        )
-        result = step.execute(
-            {"id": "bootstrap", "here": True, "script": "sh"}, ctx
-        )
+        ctx = StepContext(project_root=str(tmp_path), default_integration="copilot")
+        result = step.execute({"id": "bootstrap", "here": True, "script": "sh"}, ctx)
         assert result.status == StepStatus.COMPLETED
         assert result.output["integration"] == "copilot"
 
@@ -3420,9 +3632,7 @@ class TestInitStep:
         monkeypatch.setenv("SPECKIT_INTEGRATION_DEFAULT", "gemini")
         step = InitStep()
         ctx = StepContext(project_root=str(tmp_path))
-        result = step.execute(
-            {"id": "bootstrap", "here": True, "script": "sh"}, ctx
-        )
+        result = step.execute({"id": "bootstrap", "here": True, "script": "sh"}, ctx)
         assert result.status == StepStatus.COMPLETED
         assert result.output["integration"] == "gemini"
         argv = result.output["argv"]
@@ -3433,9 +3643,7 @@ class TestInitStep:
         from specify_cli.workflows.base import StepContext, StepStatus
 
         step = InitStep()
-        ctx = StepContext(
-            project_root=str(tmp_path), default_integration="copilot"
-        )
+        ctx = StepContext(project_root=str(tmp_path), default_integration="copilot")
         result = step.execute(
             {
                 "id": "bootstrap",
@@ -3541,9 +3749,7 @@ class TestInitStep:
         (tmp_path / "existing.txt").write_text("data")
 
         step = InitStep()
-        ctx = StepContext(
-            project_root=str(tmp_path), default_integration="copilot"
-        )
+        ctx = StepContext(project_root=str(tmp_path), default_integration="copilot")
         result = step.execute(
             {"id": "bootstrap", "here": True, "script": "sh"},
             ctx,
@@ -3556,14 +3762,10 @@ class TestInitStep:
         from specify_cli.workflows.step.init import InitStep
         from specify_cli.workflows.base import StepContext, StepStatus
 
-        (tmp_path / ".specify" / "workflows" / "runs" / "abc123").mkdir(
-            parents=True
-        )
+        (tmp_path / ".specify" / "workflows" / "runs" / "abc123").mkdir(parents=True)
 
         step = InitStep()
-        ctx = StepContext(
-            project_root=str(tmp_path), default_integration="copilot"
-        )
+        ctx = StepContext(project_root=str(tmp_path), default_integration="copilot")
         result = step.execute(
             {"id": "bootstrap", "here": True, "script": "sh"},
             ctx,
@@ -3589,9 +3791,7 @@ class TestInitStep:
         from specify_cli.workflows.base import StepContext, StepStatus
 
         step = InitStep()
-        ctx = StepContext(
-            project_root=str(tmp_path), default_integration="copilot"
-        )
+        ctx = StepContext(project_root=str(tmp_path), default_integration="copilot")
         result = step.execute(
             {
                 "id": "bootstrap",
@@ -3762,9 +3962,7 @@ class TestGateStep:
         )
 
         assert result.status == StepStatus.FAILED
-        assert "'verdict_input' is not supported inside fan-out" in (
-            result.error or ""
-        )
+        assert "'verdict_input' is not supported inside fan-out" in (result.error or "")
 
     @pytest.mark.parametrize(
         ("value", "error_fragment"),
@@ -3809,11 +4007,13 @@ steps:
     def test_validate_invalid_verdict_input(self, invalid_value):
         from specify_cli.workflows.step.gate import GateStep
 
-        errors = GateStep().validate({
-            "id": "review",
-            "message": "Review the spec.",
-            "verdict_input": invalid_value,
-        })
+        errors = GateStep().validate(
+            {
+                "id": "review",
+                "message": "Review the spec.",
+                "verdict_input": invalid_value,
+            }
+        )
         assert any("verdict_input" in error for error in errors)
 
     @pytest.mark.parametrize(
@@ -3858,11 +4058,13 @@ steps:
         from specify_cli.workflows.step.gate import GateStep
 
         step = GateStep()
-        errors = step.validate({
-            "id": "test",
-            "message": "Review",
-            "on_reject": "invalid",
-        })
+        errors = step.validate(
+            {
+                "id": "test",
+                "message": "Review",
+                "on_reject": "invalid",
+            }
+        )
         assert any("on_reject" in e for e in errors)
 
     @pytest.mark.parametrize(
@@ -4349,8 +4551,11 @@ class TestIfThenStep:
     @pytest.mark.parametrize(
         "good",
         [
-            "true", "false", "{{ inputs.flag }}",
-            True, False,
+            "true",
+            "false",
+            "{{ inputs.flag }}",
+            True,
+            False,
         ],
     )
     def test_validate_accepts_string_or_bool_condition(self, good):
@@ -4520,9 +4725,7 @@ class TestSwitchStep:
         from specify_cli.workflows.base import StepContext
 
         step = SwitchStep()
-        ctx = StepContext(
-            steps={"review": {"output": {"choice": "approve"}}}
-        )
+        ctx = StepContext(steps={"review": {"output": {"choice": "approve"}}})
         config = {
             "id": "route",
             "expression": "{{ steps.review.output.choice }}",
@@ -4541,9 +4744,7 @@ class TestSwitchStep:
         from specify_cli.workflows.base import StepContext
 
         step = SwitchStep()
-        ctx = StepContext(
-            steps={"review": {"output": {"choice": "unknown"}}}
-        )
+        ctx = StepContext(steps={"review": {"output": {"choice": "unknown"}}})
         config = {
             "id": "route",
             "expression": "{{ steps.review.output.choice }}",
@@ -4561,9 +4762,7 @@ class TestSwitchStep:
         from specify_cli.workflows.base import StepContext
 
         step = SwitchStep()
-        ctx = StepContext(
-            steps={"review": {"output": {"choice": "other"}}}
-        )
+        ctx = StepContext(steps={"review": {"output": {"choice": "other"}}})
         config = {
             "id": "route",
             "expression": "{{ steps.review.output.choice }}",
@@ -4727,12 +4926,14 @@ class TestSwitchStep:
         from specify_cli.workflows.step.switch import SwitchStep
 
         step = SwitchStep()
-        errors = step.validate({
-            "id": "test",
-            "expression": "{{ x }}",
-            "cases": {"a": "not-a-list"},
-            "default": "also-bad",
-        })
+        errors = step.validate(
+            {
+                "id": "test",
+                "expression": "{{ x }}",
+                "cases": {"a": "not-a-list"},
+                "default": "also-bad",
+            }
+        )
         assert any("case 'a' must be a list" in e for e in errors)
         assert any("'default' must be a list" in e for e in errors)
 
@@ -4745,9 +4946,7 @@ class TestWhileStep:
         from specify_cli.workflows.base import StepContext
 
         step = WhileStep()
-        ctx = StepContext(
-            steps={"run-tests": {"output": {"exit_code": 1}}}
-        )
+        ctx = StepContext(steps={"run-tests": {"output": {"exit_code": 1}}})
         config = {
             "id": "retry",
             "condition": "{{ steps.run-tests.output.exit_code != 0 }}",
@@ -4763,9 +4962,7 @@ class TestWhileStep:
         from specify_cli.workflows.base import StepContext
 
         step = WhileStep()
-        ctx = StepContext(
-            steps={"run-tests": {"output": {"exit_code": 0}}}
-        )
+        ctx = StepContext(steps={"run-tests": {"output": {"exit_code": 0}}})
         config = {
             "id": "retry",
             "condition": "{{ steps.run-tests.output.exit_code != 0 }}",
@@ -4869,10 +5066,17 @@ class TestWhileStep:
         from specify_cli.workflows.step.while_loop import WhileStep
 
         step = WhileStep()
-        errors = step.validate({"id": "test", "condition": "{{ true }}", "max_iterations": 0, "steps": []})
+        errors = step.validate(
+            {"id": "test", "condition": "{{ true }}", "max_iterations": 0, "steps": []}
+        )
         assert any("must be an integer >= 1" in e for e in errors)
         bool_errors = step.validate(
-            {"id": "test", "condition": "{{ true }}", "max_iterations": True, "steps": []}
+            {
+                "id": "test",
+                "condition": "{{ true }}",
+                "max_iterations": True,
+                "steps": [],
+            }
         )
         assert any("must be an integer >= 1" in e for e in bool_errors)
 
@@ -4918,7 +5122,12 @@ class TestDoWhileStep:
 
         step = DoWhileStep()
         errors = step.validate(
-            {"id": "test", "condition": "{{ true }}", "max_iterations": True, "steps": []}
+            {
+                "id": "test",
+                "condition": "{{ true }}",
+                "max_iterations": True,
+                "steps": [],
+            }
         )
         assert any("must be an integer >= 1" in e for e in errors)
         ok = step.validate(
@@ -5012,12 +5221,14 @@ class TestDoWhileStep:
         from specify_cli.workflows.step.do_while import DoWhileStep
 
         step = DoWhileStep()
-        errors = step.validate({
-            "id": "test",
-            "condition": "{{ true }}",
-            "max_iterations": 3,
-            "steps": "not-a-list",
-        })
+        errors = step.validate(
+            {
+                "id": "test",
+                "condition": "{{ true }}",
+                "max_iterations": 3,
+                "steps": "not-a-list",
+            }
+        )
         assert any("'steps' must be a list" in e for e in errors)
 
 
@@ -5030,10 +5241,16 @@ class TestFanOutStep:
 
         step = FanOutStep()
         ctx = StepContext(
-            steps={"tasks": {"output": {"task_list": [
-                {"file": "a.md"},
-                {"file": "b.md"},
-            ]}}}
+            steps={
+                "tasks": {
+                    "output": {
+                        "task_list": [
+                            {"file": "a.md"},
+                            {"file": "b.md"},
+                        ]
+                    }
+                }
+            }
         )
         config = {
             "id": "parallel",
@@ -5119,11 +5336,13 @@ class TestFanOutStep:
 
         step = FanOutStep()
         for bad_step in ("not-a-dict", ["impl"], 5, None):
-            errors = step.validate({
-                "id": "test",
-                "items": "{{ x }}",
-                "step": bad_step,
-            })
+            errors = step.validate(
+                {
+                    "id": "test",
+                    "items": "{{ x }}",
+                    "step": bad_step,
+                }
+            )
             assert any("'step' must be a mapping" in e for e in errors), bad_step
 
 
@@ -5136,9 +5355,7 @@ class TestFanInStep:
 
         step = FanInStep()
         ctx = StepContext(
-            steps={
-                "parallel": {"output": {"item_count": 2, "status": "done"}}
-            }
+            steps={"parallel": {"output": {"item_count": 2, "status": "done"}}}
         )
         config = {
             "id": "collect",
@@ -5207,9 +5424,7 @@ class TestFanInStep:
         assert "'wait_for' must be a list" in (result.error or "")
         assert result.output["results"] == []
 
-    @pytest.mark.parametrize(
-        "bad_output", [[], False, 0, "", ["a"], "oops", 5]
-    )
+    @pytest.mark.parametrize("bad_output", [[], False, 0, "", ["a"], "oops", 5])
     def test_execute_non_mapping_output_fails_loudly(self, bad_output):
         """A non-mapping ``output`` must fail the step, not drop every key.
 
@@ -5240,9 +5455,7 @@ class TestFanInStep:
 
         step = FanInStep()
         ctx = StepContext(steps={"a": {"output": {"x": 1}}})
-        result = step.execute(
-            {"id": "collect", "wait_for": ["a"], "output": None}, ctx
-        )
+        result = step.execute({"id": "collect", "wait_for": ["a"], "output": None}, ctx)
         assert result.status == StepStatus.COMPLETED
 
     @pytest.mark.parametrize("bad_entry", [["a", "b"], {"a": 1}, 123, None])
@@ -5292,18 +5505,19 @@ class TestFanInStep:
         from specify_cli.workflows.step.fan_in import FanInStep
 
         step = FanInStep()
-        errors = step.validate(
-            {"id": "j", "wait_for": ["a"], "output": bad_output}
-        )
+        errors = step.validate({"id": "j", "wait_for": ["a"], "output": bad_output})
         assert any("'output' must be a mapping" in e for e in errors)
 
     def test_validate_accepts_mapping_or_absent_output(self):
         from specify_cli.workflows.step.fan_in import FanInStep
 
         step = FanInStep()
-        assert step.validate(
-            {"id": "j", "wait_for": ["a"], "output": {"joined": "{{ x }}"}}
-        ) == []
+        assert (
+            step.validate(
+                {"id": "j", "wait_for": ["a"], "output": {"joined": "{{ x }}"}}
+            )
+            == []
+        )
         assert step.validate({"id": "j", "wait_for": ["a"]}) == []
 
 
@@ -5502,18 +5716,14 @@ class TestFanOutConcurrency:
             def execute(self, config, context):
                 item = context.item
                 if item == "halt":
-                    return StepResult(
-                        status=StepStatus.FAILED, error="", output={}
-                    )
+                    return StepResult(status=StepStatus.FAILED, error="", output={})
                 if item == "leak":
                     return StepResult(
                         status=StepStatus.FAILED,
                         error="leaked-error",
                         output={},
                     )
-                return StepResult(
-                    status=StepStatus.COMPLETED, output={"seen": item}
-                )
+                return StepResult(status=StepStatus.COMPLETED, output={"seen": item})
 
         from specify_cli.workflows import STEP_REGISTRY
 
@@ -5591,9 +5801,7 @@ steps:
     type: fan-in
     wait_for: [ghost]
 """)
-        assert any(
-            "unknown or not-yet-declared step id 'ghost'" in e for e in errors
-        )
+        assert any("unknown or not-yet-declared step id 'ghost'" in e for e in errors)
 
     def test_wait_for_declared_earlier_step_passes(self):
         errors = self._errors("""
@@ -5645,9 +5853,7 @@ steps:
     type: command
     command: speckit.implement
 """)
-        assert any(
-            "unknown or not-yet-declared step id 'later'" in e for e in errors
-        )
+        assert any("unknown or not-yet-declared step id 'later'" in e for e in errors)
 
     def test_self_reference_is_rejected(self):
         errors = self._errors("""
@@ -5660,9 +5866,7 @@ steps:
     type: fan-in
     wait_for: [collect]
 """)
-        assert any(
-            "references itself" in e and "collect" in e for e in errors
-        )
+        assert any("references itself" in e and "collect" in e for e in errors)
 
     def test_non_string_wait_for_entry_is_rejected(self):
         errors = self._errors("""
@@ -5675,9 +5879,7 @@ steps:
     type: fan-in
     wait_for: [123]
 """)
-        assert any(
-            "must be step-id strings" in e and "int" in e for e in errors
-        )
+        assert any("must be step-id strings" in e and "int" in e for e in errors)
 
     def test_non_ascii_fan_out_item_index_is_rejected(self):
         errors = self._errors("""
@@ -5697,8 +5899,9 @@ steps:
     type: fan-in
     wait_for: [fan:item:١]
 """)
-        assert any("unknown or not-yet-declared step id 'fan:item:١'" in e for e in errors)
-
+        assert any(
+            "unknown or not-yet-declared step id 'fan:item:١'" in e for e in errors
+        )
 
 
 class TestWorkflowDefinition:
@@ -5735,7 +5938,12 @@ class TestWorkflowDefinition:
         assert resolved == {}
 
     @pytest.mark.parametrize(
-        "block", ["workflow:\nsteps: []\n", "workflow: hi\nsteps: []\n", "workflow: [a]\nsteps: []\n"]
+        "block",
+        [
+            "workflow:\nsteps: []\n",
+            "workflow: hi\nsteps: []\n",
+            "workflow: [a]\nsteps: []\n",
+        ],
     )
     def test_non_mapping_workflow_block_parses_then_validates(self, block):
         from specify_cli.workflows.engine import WorkflowDefinition, validate_workflow
@@ -5763,7 +5971,6 @@ class TestWorkflowDefinition:
         assert "spec" in definition.inputs
         assert definition.inputs["spec"]["required"] is True
         assert definition.inputs["scope"]["default"] == "full"
-
 
 
 class TestWorkflowValidation:
@@ -6377,8 +6584,7 @@ steps:
     verdict_input: spec_verdict
 """)
         assert any(
-            "on_reject='retry' resets verdict input 'spec_verdict'" in e
-            for e in errors
+            "on_reject='retry' resets verdict input 'spec_verdict'" in e for e in errors
         ), errors
 
     def test_retry_verdict_enum_including_sentinel_passes(self):
@@ -6610,9 +6816,7 @@ steps:
       message: "Review?"
       options: [approve, reject]
 """)
-        assert not any(
-            "not supported inside fan-out templates" in e for e in errors
-        )
+        assert not any("not supported inside fan-out templates" in e for e in errors)
 
     def test_malformed_inputs_block_no_cascade(self):
         errors = self._errors("""
@@ -6633,7 +6837,6 @@ steps:
         assert not any("undeclared input" in e for e in errors)
 
 
-
 class TestWorkflowEngine:
     """Test WorkflowEngine execution."""
 
@@ -6648,10 +6851,22 @@ class TestWorkflowEngine:
             ({"type": "string"}, {"value": 5}, "expected a string"),
             ({"type": "number", "default": True}, {}, "expected a number"),
             ({"type": "string", "default": 5}, {}, "expected a string"),
-            ({"type": "string", "default": "no", "enum": ["yes"]}, {}, "not in allowed"),
+            (
+                {"type": "string", "default": "no", "enum": ["yes"]},
+                {},
+                "not in allowed",
+            ),
         ],
-        ids=["missing", "numeric", "enum", "bool-number", "typed", "number-default",
-             "string-default", "enum-default"],
+        ids=[
+            "missing",
+            "numeric",
+            "enum",
+            "bool-number",
+            "typed",
+            "number-default",
+            "string-default",
+            "enum-default",
+        ],
     )
     def test_invalid_startup_inputs_create_no_artifacts(
         self, project_dir, monkeypatch, run_id, input_definition, provided, error
@@ -6661,11 +6876,23 @@ class TestWorkflowEngine:
         from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine
 
         monkeypatch.delenv("SPECKIT_WORKFLOW_RUN_ID", raising=False)
-        definition = WorkflowDefinition({
-            "workflow": {"id": "invalid-start", "name": "Invalid start", "version": "1.0.0"},
-            "inputs": {"value": input_definition},
-            "steps": [{"id": "unexpected", "type": "shell", "run": "echo ran > unexpected.txt"}],
-        })
+        definition = WorkflowDefinition(
+            {
+                "workflow": {
+                    "id": "invalid-start",
+                    "name": "Invalid start",
+                    "version": "1.0.0",
+                },
+                "inputs": {"value": input_definition},
+                "steps": [
+                    {
+                        "id": "unexpected",
+                        "type": "shell",
+                        "run": "echo ran > unexpected.txt",
+                    }
+                ],
+            }
+        )
         original_data = deepcopy(definition.data)
         original_inputs = deepcopy(provided)
         started = []
@@ -6682,7 +6909,9 @@ class TestWorkflowEngine:
         assert not (project_dir / ".specify" / "workflows" / "runs").exists()
 
     @pytest.mark.parametrize("env_id", [None, "   ", "  trimmed-id  "])
-    def test_startup_run_id_environment_selection(self, project_dir, monkeypatch, env_id):
+    def test_startup_run_id_environment_selection(
+        self, project_dir, monkeypatch, env_id
+    ):
         from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine
 
         if env_id is None:
@@ -6706,15 +6935,21 @@ class TestWorkflowEngine:
         from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine
 
         number = 1792234567890123456
-        definition = WorkflowDefinition({
-            "workflow": {"id": "defaults"},
-            "inputs": {
-                "value": {"type": "number", "enum": [number], "default": str(number)},
-                "enabled": {"type": "boolean", "default": "true"},
-                "scope": {"type": "string", "enum": ["full"], "default": "full"},
-            },
-            "steps": [],
-        })
+        definition = WorkflowDefinition(
+            {
+                "workflow": {"id": "defaults"},
+                "inputs": {
+                    "value": {
+                        "type": "number",
+                        "enum": [number],
+                        "default": str(number),
+                    },
+                    "enabled": {"type": "boolean", "default": "true"},
+                    "scope": {"type": "string", "enum": ["full"], "default": "full"},
+                },
+                "steps": [],
+            }
+        )
         provided = {"value": str(number)}
         original_data = deepcopy(definition.data)
         original_inputs = provided.copy()
@@ -6735,11 +6970,13 @@ class TestWorkflowEngine:
         from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine
 
         monkeypatch.setenv("SPECKIT_WORKFLOW_RUN_ID", "valid-env-id")
-        definition = WorkflowDefinition({
-            "workflow": {"id": "identity"},
-            "inputs": {"value": {"type": "string", "required": True}},
-            "steps": [],
-        })
+        definition = WorkflowDefinition(
+            {
+                "workflow": {"id": "identity"},
+                "inputs": {"value": {"type": "string", "required": True}},
+                "steps": [],
+            }
+        )
 
         with pytest.raises(ValueError, match="[Rr]un.*ID|run_id"):
             WorkflowEngine(project_dir).execute(definition, run_id=run_id)
@@ -6821,7 +7058,9 @@ steps:
 """
         definition = WorkflowDefinition.from_string(yaml_str)
         engine = WorkflowEngine(project_dir)
-        with patch("specify_cli.workflows.step.command.shutil.which", return_value=None):
+        with patch(
+            "specify_cli.workflows.step.command.shutil.which", return_value=None
+        ):
             state = engine.execute(definition, {"name": "login"})
 
         assert state.status == RunStatus.FAILED
@@ -6852,13 +7091,7 @@ steps: []
                 installed_registry_root=Path("relative-owner"),
             )
 
-        run_dir = (
-            project_dir
-            / ".specify"
-            / "workflows"
-            / "runs"
-            / "invalid-origin"
-        )
+        run_dir = project_dir / ".specify" / "workflows" / "runs" / "invalid-origin"
         assert not run_dir.exists()
 
     def test_execute_with_gate_pauses(self, project_dir):
@@ -7000,7 +7233,9 @@ inputs:
         resolved = engine._resolve_inputs(definition, {})
         assert resolved["integration"] == "opencode"
 
-    def test_integration_auto_default_falls_back_when_no_integration_json(self, project_dir):
+    def test_integration_auto_default_falls_back_when_no_integration_json(
+        self, project_dir
+    ):
         """`integration: auto` should keep the literal "auto" when project state is missing.
 
         The engine itself must not invent an integration when
@@ -7351,8 +7586,12 @@ steps:
     @pytest.mark.parametrize(
         ("value", "expected"),
         [
-            ("0", 0), (" +42 ", 42), ("-42", -42),
-            ("3.5", 3.5), ("5.0", 5), ("1e3", 1000),
+            ("0", 0),
+            (" +42 ", 42),
+            ("-42", -42),
+            ("3.5", 3.5),
+            ("5.0", 5),
+            ("1e3", 1000),
         ],
     )
     def test_number_input_retains_existing_numeric_forms(self, value, expected):
@@ -7377,7 +7616,9 @@ steps:
 
         number = 2**53 + 1
         definition = {"type": "number", "enum": [number]}
-        assert WorkflowEngine._coerce_input("record_id", str(number), definition) == number
+        assert (
+            WorkflowEngine._coerce_input("record_id", str(number), definition) == number
+        )
         with pytest.raises(ValueError, match="not in allowed values"):
             WorkflowEngine._coerce_input("record_id", str(number - 1), definition)
 
@@ -7416,9 +7657,7 @@ steps:
             )
             == "a"
         )
-        assert (
-            WorkflowEngine._coerce_input("scope", "x", {"type": "string"}) == "x"
-        )
+        assert WorkflowEngine._coerce_input("scope", "x", {"type": "string"}) == "x"
 
     def test_validate_workflow_rejects_non_list_enum(self):
         """A non-list ``enum`` must be reported as an error, not crash
@@ -7837,8 +8076,6 @@ steps:
         assert "retry-loop:step-b:2" in state.step_results
 
 
-
-
 class TestContextRunId:
     """End-to-end tests for `{{ context.run_id }}` in workflow YAML."""
 
@@ -7896,7 +8133,9 @@ steps:
         ):
             state = engine.execute(definition, run_id="cafef00d")
 
-        assert state.step_results["tag-artifact"]["output"]["input"]["args"] == "cafef00d"
+        assert (
+            state.step_results["tag-artifact"]["output"]["input"]["args"] == "cafef00d"
+        )
 
     def test_switch_expression_matches_on_run_id(self, project_dir):
         """`switch` over `{{ context.run_id }}` matches against case
@@ -7965,7 +8204,9 @@ steps:
         assert state.status == RunStatus.COMPLETED
         assert state.step_results["only-step"]["output"]["stdout"].strip() == "hello"
 
-    def test_run_id_uses_speckit_workflow_run_id_env_override(self, project_dir, monkeypatch):
+    def test_run_id_uses_speckit_workflow_run_id_env_override(
+        self, project_dir, monkeypatch
+    ):
         """When no run_id argument is provided, SPECKIT_WORKFLOW_RUN_ID overrides the auto-generated run ID."""
         from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine
 
@@ -7986,7 +8227,9 @@ steps:
         assert state.run_id == "env-run-123"
         assert state.step_results["stamp"]["output"]["stdout"].strip() == "env-run-123"
 
-    def test_run_id_arg_takes_precedence_over_env_override(self, project_dir, monkeypatch):
+    def test_run_id_arg_takes_precedence_over_env_override(
+        self, project_dir, monkeypatch
+    ):
         """Explicit run_id keeps existing precedence over SPECKIT_WORKFLOW_RUN_ID."""
         from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine
 
@@ -8008,8 +8251,6 @@ steps:
         assert state.step_results["stamp"]["output"]["stdout"].strip() == "explicit-456"
 
 
-
-
 class TestContextWorkflowDir:
     """Tests for `{{ context.workflow_dir }}` and `SPECKIT_WORKFLOW_DIR`."""
 
@@ -8019,7 +8260,10 @@ class TestContextWorkflowDir:
         from specify_cli.workflows.base import StepContext
 
         ctx = StepContext(workflow_dir="/home/user/my-workflow")
-        assert evaluate_expression("{{ context.workflow_dir }}", ctx) == "/home/user/my-workflow"
+        assert (
+            evaluate_expression("{{ context.workflow_dir }}", ctx)
+            == "/home/user/my-workflow"
+        )
 
     def test_context_workflow_dir_defaults_to_empty_when_unset(self):
         """``{{ context.workflow_dir }}`` resolves to ``""`` when no source
@@ -8125,7 +8369,9 @@ steps:
         stdout = state.step_results["print-env"]["output"]["stdout"]
         assert stdout.strip() == str(wf_dir.resolve())
 
-    def test_shell_step_no_env_var_when_workflow_dir_unset(self, project_dir, monkeypatch):
+    def test_shell_step_no_env_var_when_workflow_dir_unset(
+        self, project_dir, monkeypatch
+    ):
         """Shell steps do not set SPECKIT_WORKFLOW_DIR for string-loaded workflows."""
         from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine
         import sys
@@ -8196,7 +8442,11 @@ steps:
 
     def test_workflow_dir_persisted_in_state(self, project_dir):
         """workflow_dir is persisted in state.json and survives load/save."""
-        from specify_cli.workflows.engine import WorkflowDefinition, WorkflowEngine, RunState
+        from specify_cli.workflows.engine import (
+            WorkflowDefinition,
+            WorkflowEngine,
+            RunState,
+        )
 
         wf_dir = project_dir / "persist-test"
         wf_dir.mkdir()
@@ -8281,8 +8531,6 @@ steps:
 
         assert Path(state.workflow_dir).is_absolute()
         assert state.workflow_dir == str(wf_dir.resolve())
-
-
 
 
 class TestWorkflowDispatchDefaultExecution:
@@ -8503,9 +8751,7 @@ steps:
         assert state.status == RunStatus.ABORTED
         assert "should-not-run" not in state.step_results
 
-    def test_gate_reject_matches_case_insensitively(
-        self, project_dir, monkeypatch
-    ):
+    def test_gate_reject_matches_case_insensitively(self, project_dir, monkeypatch):
         """A capitalised reject option (`options: [Approve, Reject]`) still
         aborts the run. `validate` accepts a reject choice case-insensitively,
         so the runtime reject check must agree — a case-sensitive comparison
@@ -8566,9 +8812,7 @@ steps:
     continue_on_error: "true"
 """)
         errors = validate_workflow(definition)
-        assert any(
-            "continue_on_error" in e and "boolean" in e for e in errors
-        ), errors
+        assert any("continue_on_error" in e and "boolean" in e for e in errors), errors
 
     def test_validation_accepts_bool_continue_on_error(self):
         """Boolean values pass validation cleanly."""
@@ -8745,7 +8989,6 @@ steps:
             if entry.get("step_id") == "mystery"
         ] == ["step_started", "step_failed"]
         assert "mystery" not in state.step_results
-
 
 
 class TestRunState:
@@ -8935,7 +9178,14 @@ steps:
         """``runs/<id>/workflow.yml`` is read by ``resume`` and ``workflow
         definition``: pin its location and persisted shape."""
         _, state = self._gated_run(project_dir)
-        path = project_dir / ".specify" / "workflows" / "runs" / state.run_id / "workflow.yml"
+        path = (
+            project_dir
+            / ".specify"
+            / "workflows"
+            / "runs"
+            / state.run_id
+            / "workflow.yml"
+        )
         assert state.definition_path == path
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
         assert list(data) == ["schema_version", "workflow", "inputs", "steps"]
@@ -8950,7 +9200,9 @@ steps:
         resumed = engine.resume(state.run_id, {"verdict": "approve"})
         assert resumed.status == RunStatus.COMPLETED
 
-    def test_resume_falls_back_to_installed_workflow_without_snapshot(self, project_dir):
+    def test_resume_falls_back_to_installed_workflow_without_snapshot(
+        self, project_dir
+    ):
         from specify_cli.workflows.base import RunStatus
 
         engine, state = self._gated_run(project_dir)
@@ -8982,24 +9234,30 @@ steps:
             encoding="utf-8",
         )
         WorkflowRegistry(project_dir).add("child", {"enabled": True})
-        root = WorkflowDefinition({
-            "workflow": {"id": "parent", "name": "Parent"},
-            "steps": [{"id": "call", "type": "workflow", "workflow": "child"}],
-        })
+        root = WorkflowDefinition(
+            {
+                "workflow": {"id": "parent", "name": "Parent"},
+                "steps": [{"id": "call", "type": "workflow", "workflow": "child"}],
+            }
+        )
         state = WorkflowEngine(project_dir).execute(root)
         loaded = RunState.load(state.run_id, project_dir)
         scopes = loaded.load_workflow_scopes()
         summaries = scope_summaries(loaded.execution, loaded.status.value)
-        assert [(p, w) for p, w, _ in scopes] == [
-            (s["scope_path"], s["workflow_id"]) for s in summaries
-        ] == [(["call"], "child")]
+        assert (
+            [(p, w) for p, w, _ in scopes]
+            == [(s["scope_path"], s["workflow_id"]) for s in summaries]
+            == [(["call"], "child")]
+        )
         assert scopes[0][2].data["steps"][0]["id"] == "review"
 
     @pytest.mark.parametrize(
         "tree",
         [{"version": 999, "sequence": {}}, {"version": 2}, "not-a-dict"],
     )
-    def test_load_workflow_scopes_wraps_bad_tree_in_value_error(self, project_dir, tree):
+    def test_load_workflow_scopes_wraps_bad_tree_in_value_error(
+        self, project_dir, tree
+    ):
         from specify_cli.workflows.engine import RunState
 
         state = RunState(run_id="bad", workflow_id="w", project_root=project_dir)
@@ -9080,13 +9338,7 @@ steps:
         """The state payload cannot redirect later writes to another run."""
         from specify_cli.workflows.engine import RunState
 
-        run_dir = (
-            project_dir
-            / ".specify"
-            / "workflows"
-            / "runs"
-            / "requested-run"
-        )
+        run_dir = project_dir / ".specify" / "workflows" / "runs" / "requested-run"
         run_dir.mkdir(parents=True)
         (run_dir / "state.json").write_text(
             json.dumps(
@@ -9118,9 +9370,7 @@ steps:
         """
         from specify_cli.workflows.engine import RunState
 
-        run_dir = (
-            project_dir / ".specify" / "workflows" / "runs" / "bad-index-run"
-        )
+        run_dir = project_dir / ".specify" / "workflows" / "runs" / "bad-index-run"
         run_dir.mkdir(parents=True)
         (run_dir / "state.json").write_text(
             json.dumps(
@@ -9160,9 +9410,7 @@ steps:
                 installed_registry_root=installed_registry_root,
             )
 
-    def test_init_rejects_registry_root_without_workflow_id(
-        self, project_dir
-    ):
+    def test_init_rejects_registry_root_without_workflow_id(self, project_dir):
         from specify_cli.workflows.engine import RunState
 
         with pytest.raises(ValueError, match="requires"):
@@ -9418,7 +9666,7 @@ steps:
         runs_dir = project_dir / ".specify" / "workflows" / "runs"
         bad_dir = runs_dir / "bad-run"
         bad_dir.mkdir(parents=True)
-        (bad_dir / "state.json").write_text('{}', encoding="utf-8")
+        (bad_dir / "state.json").write_text("{}", encoding="utf-8")
 
         engine = WorkflowEngine(project_dir)
         assert engine.list_runs() == []
@@ -9516,7 +9764,6 @@ steps:
         assert runs[0]["workflow_id"] == "good-run-oserror"
 
 
-
 class TestWorkflowRegistry:
     """Test WorkflowRegistry operations."""
 
@@ -9594,7 +9841,9 @@ class TestWorkflowRegistry:
         registry2 = WorkflowRegistry(project_dir)
         assert registry2.is_installed("test-wf")
 
-    def test_load_read_oserror_refuses_to_save_over_existing_data(self, project_dir, monkeypatch):
+    def test_load_read_oserror_refuses_to_save_over_existing_data(
+        self, project_dir, monkeypatch
+    ):
         """A transient read failure (e.g. temporarily unreadable file) must not be
         treated the same as a corrupted/missing registry: constructing a registry
         on top of it -- and thus any query a caller makes before ever calling
@@ -9619,7 +9868,9 @@ class TestWorkflowRegistry:
         data = json.loads(registry_path.read_text(encoding="utf-8"))
         assert "test-wf" in data["workflows"]
 
-    def test_load_read_oserror_fails_closed_not_silently_empty(self, project_dir, monkeypatch):
+    def test_load_read_oserror_fails_closed_not_silently_empty(
+        self, project_dir, monkeypatch
+    ):
         """Root cause: a registry that failed to read must never let a query
         method (is_installed/get/list) report as if nothing were installed --
         a caller (e.g. bundled workflow install) that only checks
@@ -9672,19 +9923,22 @@ class TestWorkflowRegistry:
             WorkflowRegistry(project_dir)
 
 
-
 class TestWorkflowCatalog:
     """Test WorkflowCatalog catalog resolution."""
 
     @pytest.fixture(params=["workflow", "step"])
     def removal_catalog(self, request, project_dir, monkeypatch):
-        from specify_cli.workflows.catalog import WorkflowCatalog, WorkflowValidationError
+        from specify_cli.workflows.catalog import (
+            WorkflowCatalog,
+            WorkflowValidationError,
+        )
         from specify_cli.workflows.step.catalog import StepCatalog, StepValidationError
 
         kind = request.param
         catalog_cls, error = (
             (WorkflowCatalog, WorkflowValidationError)
-            if kind == "workflow" else (StepCatalog, StepValidationError)
+            if kind == "workflow"
+            else (StepCatalog, StepValidationError)
         )
         env_key = f"SPECKIT_{kind.upper()}_CATALOG_URL"
         monkeypatch.delenv(env_key, raising=False)
@@ -9696,13 +9950,28 @@ class TestWorkflowCatalog:
         self, removal_catalog, index, original_index
     ):
         catalog, _, config, _ = removal_catalog
-        data = {"notes": "keep", "catalogs": [
-            {"name": "skipped", "url": "  "},
-            {"name": "duplicate", "url": "https://example.com/low.json", "priority": 10},
-            {"name": "duplicate", "url": "https://example.com/first.json", "priority": "2"},
-            {"url": "https://example.com/unnamed.json"},
-            {"name": "duplicate", "url": "https://example.com/tied.json", "priority": 2},
-        ]}
+        data = {
+            "notes": "keep",
+            "catalogs": [
+                {"name": "skipped", "url": "  "},
+                {
+                    "name": "duplicate",
+                    "url": "https://example.com/low.json",
+                    "priority": 10,
+                },
+                {
+                    "name": "duplicate",
+                    "url": "https://example.com/first.json",
+                    "priority": "2",
+                },
+                {"url": "https://example.com/unnamed.json"},
+                {
+                    "name": "duplicate",
+                    "url": "https://example.com/tied.json",
+                    "priority": 2,
+                },
+            ],
+        }
         config.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
         selected = catalog.get_catalog_configs()[index]
         assert selected["url"] == data["catalogs"][original_index]["url"]
@@ -9717,14 +9986,17 @@ class TestWorkflowCatalog:
         catalog, error, config, _ = removal_catalog
         config.write_text(
             "# keep this comment\ncatalogs:\n  - name: skipped\n"
-            "  - url: https://example.com/only.json\n", encoding="utf-8",
+            "  - url: https://example.com/only.json\n",
+            encoding="utf-8",
         )
         before = config.read_bytes()
         with pytest.raises(error, match="out of range"):
             catalog.remove_catalog(index)
         assert config.read_bytes() == before
 
-    def test_remove_catalog_refuses_environment_source(self, removal_catalog, monkeypatch):
+    def test_remove_catalog_refuses_environment_source(
+        self, removal_catalog, monkeypatch
+    ):
         catalog, error, config, env_key = removal_catalog
         catalog.add_catalog("https://example.com/project.json", "project")
         before = config.read_bytes()
@@ -9736,16 +10008,26 @@ class TestWorkflowCatalog:
         assert "Unset" in str(exc.value)
         assert config.read_bytes() == before
 
-    def test_remove_catalog_ignores_blank_environment_override(self, removal_catalog, monkeypatch):
+    def test_remove_catalog_ignores_blank_environment_override(
+        self, removal_catalog, monkeypatch
+    ):
         catalog, _, config, env_key = removal_catalog
         catalog.add_catalog("https://example.com/project.json", "project")
         monkeypatch.setenv(env_key, " \t ")
         assert catalog.remove_catalog(0) == "project"
         assert yaml.safe_load(config.read_text(encoding="utf-8"))["catalogs"] == []
 
-    @pytest.mark.parametrize("entry", ["invalid", {"name": "no-url"}, {
-        "url": "https://example.com/invalid.json", "priority": "invalid",
-    }])
+    @pytest.mark.parametrize(
+        "entry",
+        [
+            "invalid",
+            {"name": "no-url"},
+            {
+                "url": "https://example.com/invalid.json",
+                "priority": "invalid",
+            },
+        ],
+    )
     def test_remove_catalog_rejects_unlistable_config(self, removal_catalog, entry):
         catalog, error, config, _ = removal_catalog
         config.write_text(yaml.safe_dump({"catalogs": [entry]}), encoding="utf-8")
@@ -9757,9 +10039,7 @@ class TestWorkflowCatalog:
         assert config.read_bytes() == before
 
     @pytest.mark.parametrize("catalog_type", ["workflow", "step"])
-    def test_non_mapping_cache_metadata_is_invalid(
-        self, project_dir, catalog_type
-    ):
+    def test_non_mapping_cache_metadata_is_invalid(self, project_dir, catalog_type):
         from specify_cli.workflows.catalog import WorkflowCatalog
         from specify_cli.workflows.step.catalog import StepCatalog
 
@@ -9771,9 +10051,10 @@ class TestWorkflowCatalog:
         metadata_path.parent.mkdir(parents=True, exist_ok=True)
         metadata_path.write_text("[]", encoding="utf-8")
 
-        assert catalog._is_url_cache_valid(
-            f"https://example.com/{catalog_type}.json"
-        ) is False
+        assert (
+            catalog._is_url_cache_valid(f"https://example.com/{catalog_type}.json")
+            is False
+        )
 
     def test_non_mapping_cached_workflow_catalog_is_refetched(
         self, project_dir, monkeypatch
@@ -9830,9 +10111,7 @@ class TestWorkflowCatalog:
 
         catalog_cls = WorkflowCatalog if catalog_type == "workflow" else StepCatalog
         entry_cls = (
-            WorkflowCatalogEntry
-            if catalog_type == "workflow"
-            else StepCatalogEntry
+            WorkflowCatalogEntry if catalog_type == "workflow" else StepCatalogEntry
         )
         payload_key = "workflows" if catalog_type == "workflow" else "steps"
         url = f"https://example.com/{catalog_type}.json"
@@ -9903,15 +10182,19 @@ class TestWorkflowCatalog:
         from specify_cli.workflows.catalog import WorkflowCatalog
 
         catalog = WorkflowCatalog(project_dir)
-        monkeypatch.setattr(catalog, "_get_merged_workflows", lambda **kw: {
-            "42": {
-                "id": 42,
-                "name": None,
-                "description": 99,
-                "_catalog_name": "test",
-                "_install_allowed": True,
+        monkeypatch.setattr(
+            catalog,
+            "_get_merged_workflows",
+            lambda **kw: {
+                "42": {
+                    "id": 42,
+                    "name": None,
+                    "description": 99,
+                    "_catalog_name": "test",
+                    "_install_allowed": True,
+                },
             },
-        })
+        )
 
         assert len(catalog.search()) == 1
         assert len(catalog.search(query="42")) == 1
@@ -9931,7 +10214,9 @@ class TestWorkflowCatalog:
     def test_env_var_override(self, project_dir, monkeypatch):
         from specify_cli.workflows.catalog import WorkflowCatalog
 
-        monkeypatch.setenv("SPECKIT_WORKFLOW_CATALOG_URL", "https://example.com/catalog.json")
+        monkeypatch.setenv(
+            "SPECKIT_WORKFLOW_CATALOG_URL", "https://example.com/catalog.json"
+        )
         catalog = WorkflowCatalog(project_dir)
         entries = catalog.get_active_catalogs()
         assert len(entries) == 1
@@ -9942,14 +10227,20 @@ class TestWorkflowCatalog:
         from specify_cli.workflows.catalog import WorkflowCatalog
 
         config_path = project_dir / ".specify" / "workflow-catalogs.yml"
-        config_path.write_text(yaml.dump({
-            "catalogs": [{
-                "name": "custom",
-                "url": "https://example.com/wf-catalog.json",
-                "priority": 1,
-                "install_allowed": True,
-            }]
-        }))
+        config_path.write_text(
+            yaml.dump(
+                {
+                    "catalogs": [
+                        {
+                            "name": "custom",
+                            "url": "https://example.com/wf-catalog.json",
+                            "priority": 1,
+                            "install_allowed": True,
+                        }
+                    ]
+                }
+            )
+        )
 
         catalog = WorkflowCatalog(project_dir)
         entries = catalog.get_active_catalogs()
@@ -9962,7 +10253,10 @@ class TestWorkflowCatalog:
         like a truthy non-mapping (5, a bare list) already does. The previous
         ``yaml.safe_load(...) or {}`` coerced these to {} and silently swallowed
         them, diverging from the truthy case."""
-        from specify_cli.workflows.catalog import WorkflowCatalog, WorkflowValidationError
+        from specify_cli.workflows.catalog import (
+            WorkflowCatalog,
+            WorkflowValidationError,
+        )
 
         config_path = project_dir / ".specify" / "workflow-catalogs.yml"
         config_path.write_text(body, encoding="utf-8")
@@ -9970,12 +10264,18 @@ class TestWorkflowCatalog:
         with pytest.raises(WorkflowValidationError, match="expected a mapping"):
             catalog._load_catalog_config(config_path)
 
-    @pytest.mark.parametrize("body", ["catalogs: {}\n", "catalogs: ''\n", "catalogs: 0\n", "catalogs: false\n"])
+    @pytest.mark.parametrize(
+        "body",
+        ["catalogs: {}\n", "catalogs: ''\n", "catalogs: 0\n", "catalogs: false\n"],
+    )
     def test_falsy_non_list_catalogs_rejected(self, project_dir, body):
         """A FALSY non-list ``catalogs:`` value must raise, like a truthy one
         (``catalogs: 5``) already does. The shape check sat behind the emptiness
         check, so these were silently swallowed as "no catalogs"."""
-        from specify_cli.workflows.catalog import WorkflowCatalog, WorkflowValidationError
+        from specify_cli.workflows.catalog import (
+            WorkflowCatalog,
+            WorkflowValidationError,
+        )
 
         config_path = project_dir / ".specify" / "workflow-catalogs.yml"
         config_path.write_text(body, encoding="utf-8")
@@ -10012,30 +10312,47 @@ class TestWorkflowCatalog:
         """`priority: true` must not be silently coerced to 1, and `priority: .inf`
         must not crash with an uncaught OverflowError — both raise a clean
         validation error (parity with the base CatalogStackBase loader)."""
-        from specify_cli.workflows.catalog import WorkflowCatalog, WorkflowValidationError
+        from specify_cli.workflows.catalog import (
+            WorkflowCatalog,
+            WorkflowValidationError,
+        )
 
         config_path = project_dir / ".specify" / "workflow-catalogs.yml"
-        config_path.write_text(yaml.dump({
-            "catalogs": [{
-                "name": "bad",
-                "url": "https://example.com/wf-catalog.json",
-                "priority": bad_priority,
-                "install_allowed": True,
-            }]
-        }))
+        config_path.write_text(
+            yaml.dump(
+                {
+                    "catalogs": [
+                        {
+                            "name": "bad",
+                            "url": "https://example.com/wf-catalog.json",
+                            "priority": bad_priority,
+                            "install_allowed": True,
+                        }
+                    ]
+                }
+            )
+        )
         catalog = WorkflowCatalog(project_dir)
-        with pytest.raises(WorkflowValidationError, match="Invalid priority|expected integer"):
+        with pytest.raises(
+            WorkflowValidationError, match="Invalid priority|expected integer"
+        ):
             catalog.get_active_catalogs()
 
     def test_validate_url_http_rejected(self, project_dir):
-        from specify_cli.workflows.catalog import WorkflowCatalog, WorkflowValidationError
+        from specify_cli.workflows.catalog import (
+            WorkflowCatalog,
+            WorkflowValidationError,
+        )
 
         catalog = WorkflowCatalog(project_dir)
         with pytest.raises(WorkflowValidationError, match="HTTPS"):
             catalog._validate_catalog_url("http://evil.com/catalog.json")
 
     def test_validate_url_schemeless_names_the_value(self, project_dir):
-        from specify_cli.workflows.catalog import WorkflowCatalog, WorkflowValidationError
+        from specify_cli.workflows.catalog import (
+            WorkflowCatalog,
+            WorkflowValidationError,
+        )
         from specify_cli.workflows.step.catalog import StepCatalog, StepValidationError
 
         for catalog, error in (
@@ -10047,7 +10364,10 @@ class TestWorkflowCatalog:
 
     @pytest.mark.parametrize("host", ["localhost", "127.0.0.1", "[::1]"])
     def test_validate_url_localhost_http_rejected(self, project_dir, host):
-        from specify_cli.workflows.catalog import WorkflowCatalog, WorkflowValidationError
+        from specify_cli.workflows.catalog import (
+            WorkflowCatalog,
+            WorkflowValidationError,
+        )
 
         catalog = WorkflowCatalog(project_dir)
         with pytest.raises(WorkflowValidationError, match="HTTPS"):
@@ -10164,9 +10484,7 @@ class TestWorkflowCatalog:
             catalog._fetch_single_catalog(entry, force_refresh=True)
         assert captured["rv"] is not None
 
-    def test_fetch_rejects_oversized_catalog_response(
-        self, project_dir, monkeypatch
-    ):
+    def test_fetch_rejects_oversized_catalog_response(self, project_dir, monkeypatch):
         from specify_cli.authentication import http as auth_http
         from specify_cli.workflows import catalog as catalog_module
         from specify_cli.workflows.catalog import (
@@ -10241,29 +10559,39 @@ class TestWorkflowCatalog:
 
         config_path = project_dir / ".specify" / "workflow-catalogs.yml"
         config_path.parent.mkdir(parents=True, exist_ok=True)
-        config_path.write_text(yaml.dump({
-            "catalogs": [{
-                "name": "existing",
-                "url": "https://a.example.com/c.json",
-                "priority": float("inf"),
-                "install_allowed": True,
-            }]
-        }))
+        config_path.write_text(
+            yaml.dump(
+                {
+                    "catalogs": [
+                        {
+                            "name": "existing",
+                            "url": "https://a.example.com/c.json",
+                            "priority": float("inf"),
+                            "install_allowed": True,
+                        }
+                    ]
+                }
+            )
+        )
 
         catalog = WorkflowCatalog(project_dir)
         catalog.add_catalog("https://b.example.com/c.json", "new")
 
         data = yaml.safe_load(config_path.read_text())
-        new = next(c for c in data["catalogs"] if c["url"] == "https://b.example.com/c.json")
+        new = next(
+            c for c in data["catalogs"] if c["url"] == "https://b.example.com/c.json"
+        )
         assert new["priority"] == 1
 
     def test_add_catalog_normalizes_stored_url_for_idempotency(self, project_dir):
-        from specify_cli.workflows.catalog import WorkflowCatalog, WorkflowValidationError
+        from specify_cli.workflows.catalog import (
+            WorkflowCatalog,
+            WorkflowValidationError,
+        )
 
         catalog = WorkflowCatalog(project_dir)
         assert (
-            catalog.add_catalog("https://example.com/catalog.json", "mine")
-            == "added"
+            catalog.add_catalog("https://example.com/catalog.json", "mine") == "added"
         )
         config_path = project_dir / ".specify" / "workflow-catalogs.yml"
         data = yaml.safe_load(config_path.read_text(encoding="utf-8"))
@@ -10295,7 +10623,10 @@ class TestWorkflowCatalog:
         assert len(data["catalogs"]) == 1
 
     def test_remove_catalog_invalid_index(self, project_dir):
-        from specify_cli.workflows.catalog import WorkflowCatalog, WorkflowValidationError
+        from specify_cli.workflows.catalog import (
+            WorkflowCatalog,
+            WorkflowValidationError,
+        )
 
         catalog = WorkflowCatalog(project_dir)
         catalog.add_catalog("https://example.com/c1.json")
@@ -10304,10 +10635,11 @@ class TestWorkflowCatalog:
             catalog.remove_catalog(5)
 
     @pytest.mark.parametrize("bad", [[], False, 0, ""])
-    def test_remove_catalog_rejects_falsy_non_mapping_config(
-        self, project_dir, bad
-    ):
-        from specify_cli.workflows.catalog import WorkflowCatalog, WorkflowValidationError
+    def test_remove_catalog_rejects_falsy_non_mapping_config(self, project_dir, bad):
+        from specify_cli.workflows.catalog import (
+            WorkflowCatalog,
+            WorkflowValidationError,
+        )
 
         config_path = project_dir / ".specify" / "workflow-catalogs.yml"
         config_path.write_text(yaml.safe_dump(bad), encoding="utf-8")
@@ -10326,7 +10658,10 @@ class TestWorkflowCatalog:
 
     def test_load_catalog_config_non_dict_yaml_raises(self, project_dir):
         """A YAML catalog config that is a list (not a mapping) must raise WorkflowValidationError."""
-        from specify_cli.workflows.catalog import WorkflowCatalog, WorkflowValidationError
+        from specify_cli.workflows.catalog import (
+            WorkflowCatalog,
+            WorkflowValidationError,
+        )
 
         config_path = project_dir / ".specify" / "workflow-catalogs.yml"
         config_path.write_text("- item1\n- item2\n", encoding="utf-8")
@@ -10337,7 +10672,10 @@ class TestWorkflowCatalog:
 
     def test_add_catalog_malformed_yaml_raises(self, project_dir):
         """A malformed YAML config file must raise WorkflowValidationError when adding a catalog."""
-        from specify_cli.workflows.catalog import WorkflowCatalog, WorkflowValidationError
+        from specify_cli.workflows.catalog import (
+            WorkflowCatalog,
+            WorkflowValidationError,
+        )
 
         config_path = project_dir / ".specify" / "workflow-catalogs.yml"
         config_path.write_text(": invalid: yaml: {\n", encoding="utf-8")
@@ -10348,7 +10686,10 @@ class TestWorkflowCatalog:
 
     def test_remove_catalog_malformed_yaml_raises(self, project_dir):
         """A malformed YAML config file must raise WorkflowValidationError when removing a catalog."""
-        from specify_cli.workflows.catalog import WorkflowCatalog, WorkflowValidationError
+        from specify_cli.workflows.catalog import (
+            WorkflowCatalog,
+            WorkflowValidationError,
+        )
 
         catalog = WorkflowCatalog(project_dir)
         catalog.add_catalog("https://example.com/c1.json", "first")
@@ -10361,7 +10702,10 @@ class TestWorkflowCatalog:
 
     def test_add_catalog_wraps_write_oserror(self, project_dir, monkeypatch):
         """An OSError on write must be wrapped as WorkflowValidationError."""
-        from specify_cli.workflows.catalog import WorkflowCatalog, WorkflowValidationError
+        from specify_cli.workflows.catalog import (
+            WorkflowCatalog,
+            WorkflowValidationError,
+        )
         import builtins
 
         catalog = WorkflowCatalog(project_dir)
@@ -10374,12 +10718,17 @@ class TestWorkflowCatalog:
             return real_open(file, mode, *args, **kwargs)
 
         monkeypatch.setattr(builtins, "open", _raising_open)
-        with pytest.raises(WorkflowValidationError, match="Failed to write catalog config"):
+        with pytest.raises(
+            WorkflowValidationError, match="Failed to write catalog config"
+        ):
             catalog.add_catalog("https://example.com/new-catalog.json", "my-catalog")
 
     def test_remove_catalog_wraps_write_oserror(self, project_dir, monkeypatch):
         """An OSError on write must be wrapped as WorkflowValidationError."""
-        from specify_cli.workflows.catalog import WorkflowCatalog, WorkflowValidationError
+        from specify_cli.workflows.catalog import (
+            WorkflowCatalog,
+            WorkflowValidationError,
+        )
         import builtins
 
         catalog = WorkflowCatalog(project_dir)
@@ -10393,10 +10742,14 @@ class TestWorkflowCatalog:
             return real_open(file, mode, *args, **kwargs)
 
         monkeypatch.setattr(builtins, "open", _raising_open)
-        with pytest.raises(WorkflowValidationError, match="Failed to write catalog config"):
+        with pytest.raises(
+            WorkflowValidationError, match="Failed to write catalog config"
+        ):
             catalog.remove_catalog(0)
 
-    def test_oversized_workflow_catalog_does_not_block_healthy_one(self, project_dir, monkeypatch):
+    def test_oversized_workflow_catalog_does_not_block_healthy_one(
+        self, project_dir, monkeypatch
+    ):
         """A healthy catalog still works after an oversized one was rejected."""
         from specify_cli.workflows.catalog import (
             WorkflowCatalog,
@@ -10417,7 +10770,7 @@ class TestWorkflowCatalog:
 
             def read(self, n=-1):
                 if n < 0:
-                    chunk = self._data[self._pos:]
+                    chunk = self._data[self._pos :]
                     self._pos = len(self._data)
                     return chunk
                 chunk = self._data[self._pos : self._pos + n]
@@ -10440,7 +10793,7 @@ class TestWorkflowCatalog:
 
             def read(self, n=-1):
                 if n < 0:
-                    chunk = self._data[self._pos:]
+                    chunk = self._data[self._pos :]
                     self._pos = len(self._data)
                     return chunk
                 chunk = self._data[self._pos : self._pos + n]
@@ -10483,7 +10836,6 @@ class TestWorkflowCatalog:
         )
         result = catalog._fetch_single_catalog(good_entry, force_refresh=True)
         assert isinstance(result, dict)
-
 
 
 class TestWorkflowIntegration:
@@ -10579,7 +10931,6 @@ steps:
         assert "do-specify" not in state.step_results
 
 
-
 class TestStepRegistryCustom:
     """Test StepRegistry operations for custom step types."""
 
@@ -10587,7 +10938,9 @@ class TestStepRegistryCustom:
         from specify_cli.workflows.step.catalog import StepRegistry
 
         registry = StepRegistry(project_dir)
-        registry.add("deploy", {"name": "Deploy", "version": "1.0.0", "type_key": "deploy"})
+        registry.add(
+            "deploy", {"name": "Deploy", "version": "1.0.0", "type_key": "deploy"}
+        )
 
         entry = registry.get("deploy")
         assert entry is not None
@@ -10739,10 +11092,8 @@ class TestStepRegistryCustom:
             registry.save()
 
 
-
 class TestStepCatalog:
     """Test StepCatalog catalog resolution."""
-
 
     @pytest.mark.parametrize("body", ["[]\n", "false\n", "0\n", "''\n"])
     def test_falsy_non_mapping_config_rejected(self, project_dir, body):
@@ -10757,7 +11108,8 @@ class TestStepCatalog:
             catalog._load_catalog_config(config_path)
 
     @pytest.mark.parametrize(
-        "body", ["catalogs: {}\n", "catalogs: ''\n", "catalogs: 0\n", "catalogs: false\n"]
+        "body",
+        ["catalogs: {}\n", "catalogs: ''\n", "catalogs: 0\n", "catalogs: false\n"],
     )
     def test_falsy_non_list_catalogs_rejected(self, project_dir, body):
         """...and the same nested guard: a FALSY non-list ``catalogs:`` value must
@@ -10799,7 +11151,9 @@ class TestStepCatalog:
     def test_env_var_override(self, project_dir, monkeypatch):
         from specify_cli.workflows.step.catalog import StepCatalog
 
-        monkeypatch.setenv("SPECKIT_STEP_CATALOG_URL", "https://example.com/step-catalog.json")
+        monkeypatch.setenv(
+            "SPECKIT_STEP_CATALOG_URL", "https://example.com/step-catalog.json"
+        )
         catalog = StepCatalog(project_dir)
         entries = catalog.get_active_catalogs()
         assert len(entries) == 1
@@ -10810,14 +11164,20 @@ class TestStepCatalog:
         from specify_cli.workflows.step.catalog import StepCatalog
 
         config_path = project_dir / ".specify" / "step-catalogs.yml"
-        config_path.write_text(yaml.dump({
-            "catalogs": [{
-                "name": "custom",
-                "url": "https://example.com/step-catalog.json",
-                "priority": 1,
-                "install_allowed": True,
-            }]
-        }))
+        config_path.write_text(
+            yaml.dump(
+                {
+                    "catalogs": [
+                        {
+                            "name": "custom",
+                            "url": "https://example.com/step-catalog.json",
+                            "priority": 1,
+                            "install_allowed": True,
+                        }
+                    ]
+                }
+            )
+        )
 
         catalog = StepCatalog(project_dir)
         entries = catalog.get_active_catalogs()
@@ -10831,16 +11191,24 @@ class TestStepCatalog:
         from specify_cli.workflows.step.catalog import StepCatalog, StepValidationError
 
         config_path = project_dir / ".specify" / "step-catalogs.yml"
-        config_path.write_text(yaml.dump({
-            "catalogs": [{
-                "name": "bad",
-                "url": "https://example.com/step-catalog.json",
-                "priority": bad_priority,
-                "install_allowed": True,
-            }]
-        }))
+        config_path.write_text(
+            yaml.dump(
+                {
+                    "catalogs": [
+                        {
+                            "name": "bad",
+                            "url": "https://example.com/step-catalog.json",
+                            "priority": bad_priority,
+                            "install_allowed": True,
+                        }
+                    ]
+                }
+            )
+        )
         catalog = StepCatalog(project_dir)
-        with pytest.raises(StepValidationError, match="Invalid priority|expected integer"):
+        with pytest.raises(
+            StepValidationError, match="Invalid priority|expected integer"
+        ):
             catalog.get_active_catalogs()
 
     def test_validate_url_http_rejected(self, project_dir):
@@ -10961,9 +11329,7 @@ class TestStepCatalog:
             catalog._fetch_single_catalog(entry, force_refresh=True)
         assert captured["rv"] is not None
 
-    def test_fetch_rejects_oversized_catalog_response(
-        self, project_dir, monkeypatch
-    ):
+    def test_fetch_rejects_oversized_catalog_response(self, project_dir, monkeypatch):
         from specify_cli.authentication import http as auth_http
         from specify_cli.workflows.step import catalog as catalog_module
         from specify_cli.workflows.step.catalog import (
@@ -11037,20 +11403,28 @@ class TestStepCatalog:
 
         config_path = project_dir / ".specify" / "step-catalogs.yml"
         config_path.parent.mkdir(parents=True, exist_ok=True)
-        config_path.write_text(yaml.dump({
-            "catalogs": [{
-                "name": "existing",
-                "url": "https://a.example.com/s.json",
-                "priority": float("inf"),
-                "install_allowed": True,
-            }]
-        }))
+        config_path.write_text(
+            yaml.dump(
+                {
+                    "catalogs": [
+                        {
+                            "name": "existing",
+                            "url": "https://a.example.com/s.json",
+                            "priority": float("inf"),
+                            "install_allowed": True,
+                        }
+                    ]
+                }
+            )
+        )
 
         catalog = StepCatalog(project_dir)
         catalog.add_catalog("https://b.example.com/s.json", "new")
 
         data = yaml.safe_load(config_path.read_text())
-        new = next(c for c in data["catalogs"] if c["url"] == "https://b.example.com/s.json")
+        new = next(
+            c for c in data["catalogs"] if c["url"] == "https://b.example.com/s.json"
+        )
         assert new["priority"] == 1
 
     def test_add_catalog_empty_yaml_file(self, project_dir):
@@ -11068,9 +11442,7 @@ class TestStepCatalog:
         assert data["catalogs"][0]["url"] == "https://example.com/steps.json"
 
     @pytest.mark.parametrize("bad", [[], False, 0, ""])
-    def test_add_catalog_rejects_falsy_non_mapping_config(
-        self, project_dir, bad
-    ):
+    def test_add_catalog_rejects_falsy_non_mapping_config(self, project_dir, bad):
         from specify_cli.workflows.step.catalog import StepCatalog, StepValidationError
 
         config_path = project_dir / ".specify" / "step-catalogs.yml"
@@ -11088,10 +11460,7 @@ class TestStepCatalog:
         from specify_cli.workflows.step.catalog import StepCatalog, StepValidationError
 
         catalog = StepCatalog(project_dir)
-        assert (
-            catalog.add_catalog("https://example.com/steps.json", "mine")
-            == "added"
-        )
+        assert catalog.add_catalog("https://example.com/steps.json", "mine") == "added"
         config_path = project_dir / ".specify" / "step-catalogs.yml"
         data = yaml.safe_load(config_path.read_text(encoding="utf-8"))
         data["catalogs"][0]["url"] = "  https://example.com/steps.json  "
@@ -11099,8 +11468,7 @@ class TestStepCatalog:
         original = config_path.read_bytes()
 
         assert (
-            catalog.add_catalog("https://example.com/steps.json", "mine")
-            == "unchanged"
+            catalog.add_catalog("https://example.com/steps.json", "mine") == "unchanged"
         )
         assert config_path.read_bytes() == original
 
@@ -11131,9 +11499,7 @@ class TestStepCatalog:
             catalog.remove_catalog(5)
 
     @pytest.mark.parametrize("bad", [[], False, 0, ""])
-    def test_remove_catalog_rejects_falsy_non_mapping_config(
-        self, project_dir, bad
-    ):
+    def test_remove_catalog_rejects_falsy_non_mapping_config(self, project_dir, bad):
         from specify_cli.workflows.step.catalog import StepCatalog, StepValidationError
 
         config_path = project_dir / ".specify" / "step-catalogs.yml"
@@ -11146,7 +11512,9 @@ class TestStepCatalog:
         from specify_cli.workflows.step.catalog import StepCatalog, StepValidationError
 
         catalog = StepCatalog(project_dir)
-        with pytest.raises(StepValidationError, match="No step catalog config file found"):
+        with pytest.raises(
+            StepValidationError, match="No step catalog config file found"
+        ):
             catalog.remove_catalog(0)
 
     def test_add_catalog_wraps_write_oserror(self, project_dir, monkeypatch):
@@ -11215,10 +11583,22 @@ class TestStepCatalog:
         }
 
         catalog = StepCatalog(project_dir)
-        monkeypatch.setattr(catalog, "_get_merged_steps", lambda **kw: {
-            "deploy": dict(mock_data["steps"]["deploy"], _catalog_name="test", _install_allowed=True),
-            "notify": dict(mock_data["steps"]["notify"], _catalog_name="test", _install_allowed=True),
-        })
+        monkeypatch.setattr(
+            catalog,
+            "_get_merged_steps",
+            lambda **kw: {
+                "deploy": dict(
+                    mock_data["steps"]["deploy"],
+                    _catalog_name="test",
+                    _install_allowed=True,
+                ),
+                "notify": dict(
+                    mock_data["steps"]["notify"],
+                    _catalog_name="test",
+                    _install_allowed=True,
+                ),
+            },
+        )
 
         results = catalog.search()
         assert len(results) == 2
@@ -11232,15 +11612,19 @@ class TestStepCatalog:
         from specify_cli.workflows.step.catalog import StepCatalog
 
         catalog = StepCatalog(project_dir)
-        monkeypatch.setattr(catalog, "_get_merged_steps", lambda **kw: {
-            "42": {
-                "id": 42,
-                "name": None,
-                "description": 99,
-                "_catalog_name": "test",
-                "_install_allowed": True,
+        monkeypatch.setattr(
+            catalog,
+            "_get_merged_steps",
+            lambda **kw: {
+                "42": {
+                    "id": 42,
+                    "name": None,
+                    "description": 99,
+                    "_catalog_name": "test",
+                    "_install_allowed": True,
+                },
             },
-        })
+        )
 
         results = catalog.search()
         assert len(results) == 1
@@ -11251,7 +11635,9 @@ class TestStepCatalog:
         results = catalog.search(query="missing")
         assert len(results) == 0
 
-    def test_get_merged_steps_normalizes_list_ids_to_strings(self, project_dir, monkeypatch):
+    def test_get_merged_steps_normalizes_list_ids_to_strings(
+        self, project_dir, monkeypatch
+    ):
         """List-based catalog entries with non-string ids must be normalized."""
         from specify_cli.workflows.step.catalog import StepCatalog, StepCatalogEntry
 
@@ -11281,15 +11667,19 @@ class TestStepCatalog:
         from specify_cli.workflows.step.catalog import StepCatalog
 
         catalog = StepCatalog(project_dir)
-        monkeypatch.setattr(catalog, "_get_merged_steps", lambda **kw: {
-            "deploy": {
-                "id": "deploy",
-                "name": "Deploy Step",
-                "version": "1.0.0",
-                "_catalog_name": "test",
-                "_install_allowed": True,
+        monkeypatch.setattr(
+            catalog,
+            "_get_merged_steps",
+            lambda **kw: {
+                "deploy": {
+                    "id": "deploy",
+                    "name": "Deploy Step",
+                    "version": "1.0.0",
+                    "_catalog_name": "test",
+                    "_install_allowed": True,
+                },
             },
-        })
+        )
 
         info = catalog.get_step_info("deploy")
         assert info is not None
@@ -11298,7 +11688,9 @@ class TestStepCatalog:
         missing = catalog.get_step_info("nonexistent")
         assert missing is None
 
-    def test_oversized_step_catalog_does_not_block_healthy_one(self, project_dir, monkeypatch):
+    def test_oversized_step_catalog_does_not_block_healthy_one(
+        self, project_dir, monkeypatch
+    ):
         """A healthy step catalog still works after an oversized one was rejected."""
         from specify_cli.workflows.catalog import (
             StepCatalog,
@@ -11319,7 +11711,7 @@ class TestStepCatalog:
 
             def read(self, n=-1):
                 if n < 0:
-                    chunk = self._data[self._pos:]
+                    chunk = self._data[self._pos :]
                     self._pos = len(self._data)
                     return chunk
                 chunk = self._data[self._pos : self._pos + n]
@@ -11342,7 +11734,7 @@ class TestStepCatalog:
 
             def read(self, n=-1):
                 if n < 0:
-                    chunk = self._data[self._pos:]
+                    chunk = self._data[self._pos :]
                     self._pos = len(self._data)
                     return chunk
                 chunk = self._data[self._pos : self._pos + n]
@@ -11385,7 +11777,6 @@ class TestStepCatalog:
         )
         result = catalog._fetch_single_catalog(good_entry, force_refresh=True)
         assert isinstance(result, dict)
-
 
 
 class TestLoadCustomSteps:
@@ -11461,13 +11852,17 @@ class TestCustomStep(StepBase):
     def test_skip_symlinked_step_files(self, project_dir):
         from specify_cli.workflows import load_custom_steps
 
-        step_dir = project_dir / ".specify" / "workflows" / "steps" / "bad-symlinked-files"
+        step_dir = (
+            project_dir / ".specify" / "workflows" / "steps" / "bad-symlinked-files"
+        )
         step_dir.mkdir(parents=True)
 
         outside = project_dir.parent / "outside-step-files"
         outside.mkdir(parents=True, exist_ok=True)
         step_yml_target = outside / "step.yml"
-        step_yml_target.write_text("step:\n  type_key: bad-symlinked-files\n", encoding="utf-8")
+        step_yml_target.write_text(
+            "step:\n  type_key: bad-symlinked-files\n", encoding="utf-8"
+        )
         init_target = outside / "__init__.py"
         init_target.write_text("# external code", encoding="utf-8")
 
@@ -11578,6 +11973,7 @@ class PkgStep(StepBase):
 
         def make_module_name(type_key: str) -> str:
             import re
+
             safe_key = re.sub(r"[^A-Za-z0-9_]", "_", type_key)
             key_hash = hashlib.sha256(type_key.encode()).hexdigest()[:8]
             return f"_speckit_custom_step_{safe_key}_{key_hash}"
@@ -11585,23 +11981,6 @@ class PkgStep(StepBase):
         name_a = make_module_name("a-b")
         name_b = make_module_name("a_b")
         assert name_a != name_b, "Module names for 'a-b' and 'a_b' must differ"
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 class TestResumeWithInputs:
@@ -11712,6 +12091,7 @@ steps:
 
     def _engine(self, project_dir):
         from specify_cli.workflows.engine import WorkflowEngine
+
         return WorkflowEngine(project_dir)
 
     def test_resume_with_input_reruns_step_with_new_value(self, project_dir):
@@ -11755,9 +12135,7 @@ steps:
             calls.append(args)
             return type("Result", (), {"returncode": next(return_codes)})()
 
-        monkeypatch.delenv(
-            "SPECKIT_INTEGRATION_DOCKER_AGENT_EXTRA_ARGS", raising=False
-        )
+        monkeypatch.delenv("SPECKIT_INTEGRATION_DOCKER_AGENT_EXTRA_ARGS", raising=False)
         monkeypatch.setattr(
             "shutil.which",
             lambda name: (
@@ -11805,9 +12183,7 @@ steps:
         from specify_cli.workflows.base import RunStatus
         from specify_cli.workflows.engine import WorkflowDefinition
 
-        monkeypatch.delenv(
-            "SPECKIT_INTEGRATION_DOCKER_AGENT_EXTRA_ARGS", raising=False
-        )
+        monkeypatch.delenv("SPECKIT_INTEGRATION_DOCKER_AGENT_EXTRA_ARGS", raising=False)
         monkeypatch.setattr(
             "shutil.which",
             lambda name: (
@@ -11853,7 +12229,12 @@ steps:
         assert resumed.inputs["count"] == 5
 
         inputs_file = (
-            project_dir / ".specify" / "workflows" / "runs" / state.run_id / "inputs.json"
+            project_dir
+            / ".specify"
+            / "workflows"
+            / "runs"
+            / state.run_id
+            / "inputs.json"
         )
         assert _json.loads(inputs_file.read_text())["inputs"]["count"] == 5
 
@@ -11896,9 +12277,13 @@ steps:
         def fail_step_context(*args, **kwargs):
             raise AssertionError("StepContext must not be created")
 
-        monkeypatch.setattr("specify_cli.workflows.engine.StepContext", fail_step_context)
+        monkeypatch.setattr(
+            "specify_cli.workflows.engine.StepContext", fail_step_context
+        )
 
-        with pytest.raises(ValueError, match="'workflow.options' must be a mapping or null"):
+        with pytest.raises(
+            ValueError, match="'workflow.options' must be a mapping or null"
+        ):
             engine.resume(state.run_id, {"count": "5"})
 
         reloaded = RunState.load(state.run_id, project_dir)
@@ -11919,7 +12304,12 @@ steps:
         assert state.inputs["spec_verdict"] == ""
 
         inputs_file = (
-            project_dir / ".specify" / "workflows" / "runs" / state.run_id / "inputs.json"
+            project_dir
+            / ".specify"
+            / "workflows"
+            / "runs"
+            / state.run_id
+            / "inputs.json"
         )
         assert _json.loads(inputs_file.read_text())["inputs"]["spec_verdict"] == ""
 
@@ -12044,21 +12434,12 @@ steps:
         assert "tasks:check:2" not in completed.step_results
 
 
-
-
-
-
-
-
-
-
-
-
-
 class TestWorkflowCliAlignment:
     """CLI alignment with extension/preset commands (#2342)."""
 
-    def test_registry_add_rolls_back_memory_on_save_failure(self, project_dir, monkeypatch):
+    def test_registry_add_rolls_back_memory_on_save_failure(
+        self, project_dir, monkeypatch
+    ):
         from specify_cli.workflows.catalog import WorkflowRegistry
 
         registry = WorkflowRegistry(project_dir)
@@ -12125,9 +12506,7 @@ class TestWorkflowCliAlignment:
             '{"schema_version": "1.0", "workflows": "broken"}',
         ],
     )
-    def test_registry_load_rejects_corrupt_contents(
-        self, project_dir, contents
-    ):
+    def test_registry_load_rejects_corrupt_contents(self, project_dir, contents):
         from specify_cli.workflows.catalog import WorkflowRegistry
 
         registry = WorkflowRegistry(project_dir)
@@ -12155,7 +12534,9 @@ class TestWorkflowCliAlignment:
             WorkflowRegistry(project_dir)
         assert not (outside / "workflows").exists()
 
-    @pytest.mark.skipif(sys.platform == "win32", reason="chmod mode bits not reliable on Windows")
+    @pytest.mark.skipif(
+        sys.platform == "win32", reason="chmod mode bits not reliable on Windows"
+    )
     def test_registry_save_preserves_existing_file_mode(self, project_dir):
         """A registry shared as 0640/0644 must keep that mode after a save,
         not be silently replaced by mkstemp's 0600 default -- otherwise
@@ -12197,7 +12578,9 @@ class TestWorkflowCliAlignment:
         assert uid == existing.st_uid
         assert gid == existing.st_gid
 
-    @pytest.mark.skipif(sys.platform == "win32", reason="chmod mode bits not reliable on Windows")
+    @pytest.mark.skipif(
+        sys.platform == "win32", reason="chmod mode bits not reliable on Windows"
+    )
     def test_registry_save_on_new_registry_uses_secure_default_mode(self, project_dir):
         """A brand-new registry file (no prior mode to preserve) should keep
         mkstemp's secure 0600 default rather than something more permissive."""
@@ -12253,8 +12636,12 @@ class TestWorkflowCliAlignment:
         assert not registry.registry_path.is_symlink()
         assert WorkflowRegistry(project_dir).is_installed("first-wf")
 
-    @pytest.mark.skipif(sys.platform == "win32", reason="chmod mode bits not reliable on Windows")
-    def test_registry_save_failure_preserves_file_on_disk(self, project_dir, monkeypatch):
+    @pytest.mark.skipif(
+        sys.platform == "win32", reason="chmod mode bits not reliable on Windows"
+    )
+    def test_registry_save_failure_preserves_file_on_disk(
+        self, project_dir, monkeypatch
+    ):
         """A failed dump must not truncate the persisted registry, and must
         not alter its on-disk mode either -- the chmod-to-match-existing-mode
         step operates on the temp file, never the target, so a failed save

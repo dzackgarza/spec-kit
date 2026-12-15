@@ -69,6 +69,15 @@ lifecycle state. Internal workflow-call and registered-step paths share the
 same checked transitions and post-checkpoint notifications. Per-occurrence
 activity belongs to the execution tree, never to the shared step instance.
 
+Native resume can supply a positive finite `shell_timeout` for the current
+blocked shell-timeout occurrence. Before the running checkpoint, the engine
+locates that structural leaf and rejects an ineligible occurrence. The common
+runner copies only its configuration in memory and consumes the override at
+that invocation. No recovery value enters the frozen definition, execution
+source, root inputs, or another occurrence. ShellStep invokes the platform
+shell in the existing process group (POSIX) or job object (Windows), waits for
+its real result, and terminates that group or job on timeout or interruption.
+
 Fan-out items have independent expression contexts. Their internal results do
 not enter the shared parent context; the parent receives the qualified item
 result and the fan-out step's ordered `output.results`. Fan-out item aliases are

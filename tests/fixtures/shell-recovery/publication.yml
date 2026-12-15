@@ -1,0 +1,27 @@
+schema_version: "1.0"
+workflow:
+  id: "frozen-publication"
+  name: "Frozen publication"
+  version: "1.0.0"
+inputs:
+  second_delay:
+    type: string
+    default: "0.1"
+  second_exit_code:
+    type: string
+    default: "0"
+steps:
+  - id: prepare
+    type: shell
+    run: 'python3 "$SPECKIT_WORKFLOW_DIR/prepare.py"'
+  - id: git-push-reproduce
+    type: shell
+    strict: true
+    output_format: json
+    timeout: 0.15
+    env:
+      SPECKIT_GIT_RUN: "{{ context.run_id }}"
+      SPECKIT_GIT_STEP: git-push-reproduce
+      SECOND_DELAY: "{{ inputs.second_delay }}"
+      SECOND_EXIT_CODE: "{{ inputs.second_exit_code }}"
+    run: 'python3 "$SPECKIT_WORKFLOW_DIR/attempt.py"'

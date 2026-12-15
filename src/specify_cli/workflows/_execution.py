@@ -14,7 +14,7 @@ from typing import Any
 
 import yaml
 
-from specify_cli.integrations._capture import cancel_captures
+from specify_cli.process_tree import cancel_captures
 
 from .base import StepContext, StepResult, StepStatus
 from .composition import (
@@ -29,6 +29,7 @@ from .overlay.merge import _all_base_step_ids, find_step
 
 HALTING = {"paused", "failed", "aborted"}
 EXECUTION_VERSION = 2
+
 
 def unknown_step_error(kind):
     return f"Unknown step type: {kind!r}"
@@ -70,14 +71,23 @@ def steps_of(seq: dict[str, Any]) -> Any:
 LOOP_TYPES = frozenset({"while", "do-while"})
 TRANSITIONS = {
     "begin": (frozenset({"ready", "blocked", "children", "outputs"}), frozenset()),
-    "expand": (frozenset({"ready", "blocked"}), frozenset({"result", "children", "template"})),
+    "expand": (
+        frozenset({"ready", "blocked"}),
+        frozenset({"result", "children", "template"}),
+    ),
     "bind": (frozenset({"ready", "blocked"}), frozenset({"binding", "children"})),
     "rebind": (frozenset({"children", "blocked", "outputs"}), frozenset({"binding"})),
     "iterate": (frozenset({"children"}), frozenset({"children"})),
     "outputs": (frozenset({"children", "blocked", "outputs"}), frozenset()),
-    "finish": (frozenset({"ready", "blocked", "children", "outputs"}), frozenset({"result", "outcome", "error"})),
+    "finish": (
+        frozenset({"ready", "blocked", "children", "outputs"}),
+        frozenset({"result", "outcome", "error"}),
+    ),
     "settle": (frozenset({"children"}), frozenset({"outcome", "error", "fan_results"})),
-    "leave": (frozenset({"ready", "blocked", "children", "outputs", "done"}), frozenset()),
+    "leave": (
+        frozenset({"ready", "blocked", "children", "outputs", "done"}),
+        frozenset(),
+    ),
 }
 
 
@@ -102,9 +112,7 @@ def child_steps(config, node, index):
 def child_path(config, path, item):
     """Return a child's reporting path from its parent occurrence."""
     return (
-        [*path, str(item)]
-        if config.get("type") in {"fan-out"} | LOOP_TYPES
-        else path
+        [*path, str(item)] if config.get("type") in {"fan-out"} | LOOP_TYPES else path
     )
 
 
@@ -184,7 +192,11 @@ def check_node(step, node, *, changed=None, new_children=()):
     checked when they were created or loaded. Load checks everything.
     """
     if not isinstance(node, dict) or node.get("phase") not in {
-        "ready", "children", "outputs", "blocked", "done",
+        "ready",
+        "children",
+        "outputs",
+        "blocked",
+        "done",
     }:
         raise ValueError("Invalid execution phase")
     result = node.get("result")
@@ -205,7 +217,8 @@ def check_node(step, node, *, changed=None, new_children=()):
     if node["phase"] == "done" and node.get("outcome", "completed") != "completed":
         raise ValueError("Completed execution has a blocking outcome")
     if node["phase"] == "blocked" and (
-        result is None or result["status"] not in {"failed", "paused"}
+        result is None
+        or result["status"] not in {"failed", "paused"}
         or node.get("outcome") not in HALTING
     ):
         raise ValueError("Blocked execution lacks a blocking result")
@@ -217,7 +230,9 @@ def check_node(step, node, *, changed=None, new_children=()):
         kind != "fan-out" or not isinstance(node["fan_results"], list)
     ):
         raise ValueError("Invalid fan-out aggregate results")
-    if "template" in node and (kind != "fan-out" or not isinstance(node["template"], str)):
+    if "template" in node and (
+        kind != "fan-out" or not isinstance(node["template"], str)
+    ):
         raise ValueError("Invalid fan-out template")
     binding = node.get("binding")
     if binding is not None:
@@ -251,7 +266,9 @@ def check_node(step, node, *, changed=None, new_children=()):
     if changed is None or new_children:
         shared_steps = None
         for index, child in enumerate(children):
-            if changed is not None and not any(child is fresh for fresh in new_children):
+            if changed is not None and not any(
+                child is fresh for fresh in new_children
+            ):
                 continue
             if shares_source(kind, index):
                 if shared_steps is None:
@@ -260,8 +277,10 @@ def check_node(step, node, *, changed=None, new_children=()):
             else:
                 check_sequence_shape(child)
     handled_child_failure = (
-        kind == "workflow" and step.get("continue_on_error") is True
-        and node.get("outcome") == "completed" and result is not None
+        kind == "workflow"
+        and step.get("continue_on_error") is True
+        and node.get("outcome") == "completed"
+        and result is not None
         and result["status"] == "failed"
     )
     if node["phase"] == "done" and not handled_child_failure:
@@ -295,13 +314,17 @@ def check_sequence_shape(seq, steps=None, *, shared=False):
         steps = steps_of(seq)
     nodes = seq.get("nodes")
     if (
-        not isinstance(steps, list) or not all(isinstance(s, dict) for s in steps)
-        or not isinstance(nodes, list) or len(nodes) != len(steps)
+        not isinstance(steps, list)
+        or not all(isinstance(s, dict) for s in steps)
+        or not isinstance(nodes, list)
+        or len(nodes) != len(steps)
     ):
         raise ValueError("Invalid execution sequence length or steps")
 
 
-def validate_execution(tree: Any, *, workflow_steps=None, current_step_index=None) -> None:
+def validate_execution(
+    tree: Any, *, workflow_steps=None, current_step_index=None
+) -> None:
     """Validate stored structure without importing a project's custom steps."""
 
     try:
@@ -319,7 +342,9 @@ def validate_execution(tree: Any, *, workflow_steps=None, current_step_index=Non
             if offset >= len(workflow_steps) or offset > current_step_index:
                 raise ValueError("Invalid execution offset for workflow position")
             if steps_of(tree["sequence"]) != workflow_steps[offset:]:
-                raise ValueError("Invalid execution state: root sequence differs from workflow snapshot")
+                raise ValueError(
+                    "Invalid execution state: root sequence differs from workflow snapshot"
+                )
     except (KeyError, TypeError, yaml.YAMLError, RecursionError) as exc:
         raise ValueError(f"Invalid execution state: {exc}") from exc
 
@@ -334,6 +359,42 @@ def active_step(tree):
     ):
         return path, node, step_id
     return None
+
+
+@dataclass(frozen=True)
+class ShellRecovery:
+    node: dict
+    timeout: float
+
+
+def recover_shell(tree: dict | None, timeout: float) -> ShellRecovery:
+    from .step.shell import ShellStep
+
+    timeout_error = ShellStep._timeout_error({"id": "resume", "timeout": timeout})
+    if timeout_error is not None:
+        raise ValueError(timeout_error)
+    if tree is None:
+        raise ValueError("Shell recovery requires a persisted execution tree.")
+    active = next(
+        walk_execution(tree["sequence"], children_first=True, skip_done=True),
+        None,
+    )
+    if active is None:
+        raise ValueError("Shell recovery requires an unfinished occurrence.")
+    config, node, _, _ = active
+    expected = config.get("timeout", 300)
+    result = node.get("result") or {}
+    eligible = (
+        config.get("type", "command") == "shell"
+        and node.get("phase") == "blocked"
+        and node.get("outcome") == "failed"
+        and result.get("error") == f"Shell command timed out after {expected} seconds."
+    )
+    if not eligible:
+        raise ValueError(
+            "Shell recovery requires the current failed shell timeout occurrence."
+        )
+    return ShellRecovery(node=node, timeout=timeout)
 
 
 def bound_scopes(tree):
@@ -358,7 +419,7 @@ def scope_summaries(tree, run_status="running"):
         if status is None:
             status = (
                 run_status
-                if run_status in HALTING and active_path[:len(path)] == path
+                if run_status in HALTING and active_path[: len(path)] == path
                 else "running"
             )
         summaries.append(
@@ -404,7 +465,10 @@ def result_view(node):
     """Public result, distinct from the frozen result used to execute children."""
     result = node["result"]
     if "fan_results" in node:
-        return {**result, "output": {**result["output"], "results": node["fan_results"]}}
+        return {
+            **result,
+            "output": {**result["output"], "results": node["fan_results"]},
+        }
     return result
 
 
@@ -458,9 +522,18 @@ class MissingImplementation:
 
 
 class Execution:
-    def __init__(self, engine, state, registry, *, rebind=False):
+    def __init__(
+        self,
+        engine,
+        state,
+        registry,
+        *,
+        rebind=False,
+        shell_recovery: ShellRecovery | None = None,
+    ):
         self.engine, self.state, self.registry = engine, state, registry
         self.rebind = rebind
+        self.shell_recovery = shell_recovery
 
     def project(self, context, name, result, *, public, qualified):
         """Apply an occurrence result to its local and public views."""
@@ -506,8 +579,11 @@ class Execution:
                 candidate["phase"] = "outputs"
             elif operation in {"finish", "settle"}:
                 candidate["phase"] = (
-                    "done" if candidate["outcome"] == "completed"
-                    else "blocked" if operation == "finish" else "children"
+                    "done"
+                    if candidate["outcome"] == "completed"
+                    else "blocked"
+                    if operation == "finish"
+                    else "children"
                 )
             if operation == "begin":
                 candidate["active"] = True
@@ -527,10 +603,16 @@ class Execution:
             if "children" in (changes or {}):
                 existing = {id(child) for child in previous}
                 new_children = tuple(
-                    child for child in candidate["children"] if id(child) not in existing
+                    child
+                    for child in candidate["children"]
+                    if id(child) not in existing
                 )
-            check_node(occurrence.config, candidate, changed=set(changes or ()),
-                       new_children=new_children)
+            check_node(
+                occurrence.config,
+                candidate,
+                changed=set(changes or ()),
+                new_children=new_children,
+            )
             node.clear()
             node.update(candidate)
             if operation == "begin":
@@ -669,14 +751,19 @@ class Execution:
                 )
             return "aborted"
 
-        occurrence = Occurrence(config, node, context, ancestry, path, public, qualified)
+        occurrence = Occurrence(
+            config, node, context, ancestry, path, public, qualified
+        )
         calls = kind == "workflow"
         try:
             self.transition(
-                "begin", occurrence,
+                "begin",
+                occurrence,
                 announce=node["phase"] in {"ready", "blocked"} or calls,
             )
-            result = self.workflow(occurrence) if calls else self.execute_step(occurrence)
+            result = (
+                self.workflow(occurrence) if calls else self.execute_step(occurrence)
+            )
             return self.finish(occurrence, result)
         except BaseException:
             if node.get("active"):
@@ -697,6 +784,10 @@ class Execution:
             if impl is None:
                 error = unknown_step_error(kind)
                 return MissingImplementation(error)
+            recovery = self.shell_recovery
+            if recovery is not None and recovery.node is node:
+                self.shell_recovery = None
+                config = {**config, "timeout": recovery.timeout}
             result = impl.execute(config, context)
             expansion = {}
             if kind == "fan-out":
@@ -719,7 +810,8 @@ class Execution:
                     result.output = {**result.output, "results": []}
                 return result
             self.transition(
-                "expand", occurrence,
+                "expand",
+                occurrence,
                 {"result": data, "children": children, **expansion},
                 publish=True,
             )
@@ -747,10 +839,14 @@ class Execution:
                     for step_id in _all_base_step_ids(body):
                         steps, position = find_step(body, step_id)
                         body_step = steps[position]
-                        if body_step.get("type") == "gate" and body_step.get("verdict_input"):
+                        if body_step.get("type") == "gate" and body_step.get(
+                            "verdict_input"
+                        ):
                             context.inputs[body_step["verdict_input"]] = ""
                     child = occurrences(steps_of(node["children"][0]))
-                    self.transition("iterate", occurrence, {"children": [*node["children"], child]})
+                    self.transition(
+                        "iterate", occurrence, {"children": [*node["children"], child]}
+                    )
                     outcome, error = self.run(
                         child,
                         context,
@@ -796,9 +892,17 @@ class Execution:
         config, context = occurrence.config, occurrence.context
         if isinstance(result, SubtreeResult):
             self.transition(
-                "settle", occurrence,
-                {"outcome": result.outcome, "error": result.error,
-                 **({"fan_results": result.outputs} if result.outputs is not None else {})},
+                "settle",
+                occurrence,
+                {
+                    "outcome": result.outcome,
+                    "error": result.error,
+                    **(
+                        {"fan_results": result.outputs}
+                        if result.outputs is not None
+                        else {}
+                    ),
+                },
                 publish=result.outputs is not None,
             )
             return result.outcome
@@ -810,10 +914,15 @@ class Execution:
             outcome = "paused"
         elif result.status == StepStatus.FAILED:
             outcome = "aborted" if result.output.get("aborted") else "failed"
-            if not missing and outcome == "failed" and config.get("continue_on_error") is True:
+            if (
+                not missing
+                and outcome == "failed"
+                and config.get("continue_on_error") is True
+            ):
                 outcome = "completed"
         self.transition(
-            "finish", occurrence,
+            "finish",
+            occurrence,
             {
                 "result": self.record(config, result, context),
                 "outcome": outcome,
@@ -842,7 +951,8 @@ class Execution:
                     "workflow_dir": workflow_dir_for(definition),
                 }
                 self.transition(
-                    "bind", occurrence,
+                    "bind",
+                    occurrence,
                     {
                         "binding": binding,
                         "children": [occurrences(definition.steps)],
@@ -894,7 +1004,16 @@ class Execution:
         return StepResult(status, output=output, error=error)
 
     def fan_out(
-        self, config, node, context, ancestry, path, public, qualified, *, sequential=False
+        self,
+        config,
+        node,
+        context,
+        ancestry,
+        path,
+        public,
+        qualified,
+        *,
+        sequential=False,
     ):
         output = node["result"]["output"]
         items = output.get("items", [])
