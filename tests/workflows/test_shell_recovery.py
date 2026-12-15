@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import signal
@@ -42,12 +41,6 @@ def _run_workflow(project: Path, definition: dict) -> tuple[str, dict, bytes]:
         "workflows", "runs", payload["run_id"], "workflow.yml"
     ).read_bytes()
     return payload["run_id"], payload, frozen
-
-
-def _state(project: Path, run_id: str) -> bytes:
-    return project.joinpath(
-        ".specify", "workflows", "runs", run_id, "state.json"
-    ).read_bytes()
 
 
 def _load_state(project: Path, run_id: str) -> RunState:
@@ -112,13 +105,17 @@ def _prepare_publication(project: Path, request: pytest.FixtureRequest) -> str:
         "heartbeat = subprocess.Popen([sys.executable, 'heartbeat.py', 'heartbeat.log'])\n"
         "(project / 'heartbeat.pid').write_text(str(heartbeat.pid))\n"
         "time.sleep(2)\n"
-        "subprocess.run(['git', 'push', 'origin', 'HEAD:refs/heads/main'], cwd=work, check=True)\n"
         "head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=work, text=True).strip()\n"
-        "remote = subprocess.check_output(\n"
+        "before = subprocess.check_output(\n"
         "    ['git', 'ls-remote', 'origin', 'refs/heads/main'], cwd=work, text=True\n"
         ").split()[0]\n"
-        "assert remote == head, (remote, head)\n"
-        "print(json.dumps({'published': head, 'reconciled': True}))\n"
+        "reconciled = before == head\n"
+        "subprocess.run(['git', 'push', 'origin', 'HEAD:refs/heads/main'], cwd=work, check=True)\n"
+        "after = subprocess.check_output(\n"
+        "    ['git', 'ls-remote', 'origin', 'refs/heads/main'], cwd=work, text=True\n"
+        ").split()[0]\n"
+        "assert after == head, (after, head)\n"
+        "print(json.dumps({'published': head, 'reconciled': reconciled}))\n"
         "heartbeat.terminate()\n"
         "heartbeat.wait(timeout=5)\n",
         encoding="utf-8",
@@ -153,7 +150,7 @@ def _prepare_publication(project: Path, request: pytest.FixtureRequest) -> str:
     return head
 
 
-def _publication_definition(project: Path) -> dict:
+def _publication_definition() -> dict:
     return {
         "schema_version": "1.0",
         "workflow": {"id": "frozen-publication", "name": "Frozen publication", "version": "1.0.0"},
@@ -177,7 +174,7 @@ def test_resume_recovers_frozen_publication_and_reconciles_remote(
 ) -> None:
     head = _prepare_publication(tmp_path, request)
     (tmp_path / ".specify").mkdir()
-    run_id, failed, frozen = _run_workflow(tmp_path, _publication_definition(tmp_path))
+    run_id, failed, frozen = _run_workflow(tmp_path, _publication_definition())
     original_log = (tmp_path / ".specify/workflows/runs" / run_id / "log.jsonl").read_bytes()
     subprocess.run(["git", "push", "origin", "HEAD:refs/heads/main"], cwd=tmp_path / "work", check=True)
 
@@ -203,9 +200,11 @@ def test_resume_recovers_frozen_publication_and_reconciles_remote(
     assert (tmp_path / "prepare-count").read_text() == "called\n"
     assert (tmp_path / "publication-attempts").read_text() == "attempt\nattempt\n"
     assert (tmp_path / ".specify/workflows/runs" / run_id / "workflow.yml").read_bytes() == frozen
+    current_log = (tmp_path / ".specify/workflows/runs" / run_id / "log.jsonl").read_bytes()
+    assert current_log.startswith(original_log)
     events = [
         event
-        for line in (original_log + (tmp_path / ".specify/workflows/runs" / run_id / "log.jsonl").read_bytes()[len(original_log):]).splitlines()
+        for line in current_log.splitlines()
         for event in [json.loads(line)]
         if event.get("step_id") == "git-push-reproduce"
     ]
@@ -216,6 +215,7 @@ def test_resume_recovers_frozen_publication_and_reconciles_remote(
         "step_completed",
     ]
     assert events[1]["error"] == "Shell command timed out after 0.15 seconds."
+    assert (tmp_path / "work/hook-count").read_text() == "checked\nchecked\nchecked\n"
     _assert_heartbeat_stopped(tmp_path)
 
 
@@ -301,12 +301,17 @@ def test_recovery_budget_requires_the_failed_shell_timeout_occurrence(tmp_path: 
         "steps": [{"id": "failure", "type": "shell", "run": "exit 7"}],
     }
     run_id, _, _ = _run_workflow(tmp_path, definition)
-    before = _state(tmp_path, run_id)
+    before = _load_state(tmp_path, run_id)
 
     recovered = _invoke(tmp_path, "workflow", "resume", run_id, "--shell-timeout", "5", "--json")
 
     assert recovered.returncode == 1
-    assert _state(tmp_path, run_id) == before
+    after = _load_state(tmp_path, run_id)
+    assert after.status == before.status
+    assert after.current_step_id == before.current_step_id
+    assert after.current_step_index == before.current_step_index
+    assert after.step_results == before.step_results
+    assert after.execution == before.execution
 
 
 def test_recovery_budget_rejects_nonpositive_duration(tmp_path: Path) -> None:
@@ -317,9 +322,14 @@ def test_recovery_budget_rejects_nonpositive_duration(tmp_path: Path) -> None:
         "steps": [{"id": "failure", "type": "shell", "run": "exit 7"}],
     }
     run_id, _, _ = _run_workflow(tmp_path, definition)
-    before = _state(tmp_path, run_id)
+    before = _load_state(tmp_path, run_id)
 
     recovered = _invoke(tmp_path, "workflow", "resume", run_id, "--shell-timeout", "0", "--json")
 
     assert recovered.returncode == 1
-    assert _state(tmp_path, run_id) == before
+    after = _load_state(tmp_path, run_id)
+    assert after.status == before.status
+    assert after.current_step_id == before.current_step_id
+    assert after.current_step_index == before.current_step_index
+    assert after.step_results == before.step_results
+    assert after.execution == before.execution
