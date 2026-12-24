@@ -16,6 +16,7 @@ import yaml
 
 from specify_cli.process_tree import cancel_captures
 
+from . import _yaml
 from .base import StepContext, StepResult, StepStatus
 from .composition import (
     CallError,
@@ -41,7 +42,7 @@ class CheckpointError(RuntimeError):
 
 def sequence(steps: list[dict[str, Any]]) -> dict[str, Any]:
     return {
-        "source": yaml.safe_dump(steps, sort_keys=False),
+        "source": _yaml.safe_dump(steps, sort_keys=False),
         "nodes": [{"phase": "ready"} for _ in steps],
     }
 
@@ -65,7 +66,7 @@ def new_execution(
 
 def steps_of(seq: dict[str, Any]) -> Any:
     """Read the persisted YAML source for one execution sequence."""
-    return yaml.safe_load(seq["source"])
+    return _yaml.safe_load(seq["source"])
 
 
 LOOP_TYPES = frozenset({"while", "do-while"})
@@ -102,9 +103,9 @@ def child_steps(config, node, index):
     if not shares_source(kind, index):
         return steps_of(node["children"][index])
     if kind == "workflow":
-        return yaml.safe_load(node["binding"]["definition"])["steps"]
+        return _yaml.safe_load(node["binding"]["definition"])["steps"]
     if kind == "fan-out":
-        template = yaml.safe_load(node["template"])
+        template = _yaml.safe_load(node["template"])
         return [{"id": "item", **template}]
     return steps_of(node["children"][0])
 
@@ -242,7 +243,7 @@ def check_node(step, node, *, changed=None, new_children=()):
             source = binding.get("definition")
             if not isinstance(source, str):
                 raise ValueError("Invalid bound workflow definition or inputs")
-            bound_definition = yaml.safe_load(source)
+            bound_definition = _yaml.safe_load(source)
             if (
                 not isinstance(bound_definition, dict)
                 or not isinstance(bound_definition.get("workflow"), dict)
@@ -260,7 +261,7 @@ def check_node(step, node, *, changed=None, new_children=()):
         raise ValueError("Workflow children require a binding")
     if kind == "fan-out" and children and (changed is None or "template" in changed):
         source = node.get("template")
-        template = yaml.safe_load(source) if isinstance(source, str) else None
+        template = _yaml.safe_load(source) if isinstance(source, str) else None
         if not isinstance(template, dict):
             raise ValueError("Invalid fan-out template")
     if changed is None or new_children:
@@ -793,7 +794,7 @@ class Execution:
             if kind == "fan-out":
                 output = dict(result.output)
                 template = output.pop("step_template", {})
-                expansion["template"] = yaml.safe_dump(template, sort_keys=False)
+                expansion["template"] = _yaml.safe_dump(template, sort_keys=False)
                 result = replace(result, output=output)
             if result.status in {StepStatus.FAILED, StepStatus.PAUSED}:
                 return result
@@ -946,7 +947,7 @@ class Execution:
                 definition = resolve_target(self.state.project_root, target, ancestry)
                 binding = {
                     "workflow": target,
-                    "definition": yaml.safe_dump(definition.data, sort_keys=False),
+                    "definition": _yaml.safe_dump(definition.data, sort_keys=False),
                     "inputs": bind_inputs(self.engine, definition, config, context),
                     "workflow_dir": workflow_dir_for(definition),
                 }
@@ -966,7 +967,7 @@ class Execution:
                     error=str(exc),
                 )
         else:
-            definition = WorkflowDefinition(yaml.safe_load(binding["definition"]))
+            definition = WorkflowDefinition(_yaml.safe_load(binding["definition"]))
             if self.rebind:
                 inputs = bind_inputs(
                     self.engine, definition, config, context, binding["inputs"]

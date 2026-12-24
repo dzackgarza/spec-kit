@@ -31,6 +31,7 @@ from ..integration_state import (
     try_read_integration_json,
 )
 from ..integrations.base import DISPATCH_SETTINGS, dispatch_setting_value_error
+from . import _yaml
 from .base import RunStatus, StepContext
 
 
@@ -44,7 +45,7 @@ def _safe_yaml_load(source: Any, label: str) -> Any:
     relying on the documented ``ValueError`` contract would not expect.
     """
     try:
-        return yaml.safe_load(source)
+        return _yaml.safe_load(source)
     except yaml.YAMLError as exc:
         raise ValueError(f"Invalid YAML in {label}: {exc}") from exc
     except RecursionError:
@@ -1201,7 +1202,7 @@ class WorkflowEngine:
 
         state.runs_dir.mkdir(parents=True, exist_ok=True)
         with open(state.definition_path, "w", encoding="utf-8") as f:
-            yaml.safe_dump(definition.data, f, sort_keys=False, allow_unicode=True)
+            _yaml.safe_dump(definition.data, f, sort_keys=False, allow_unicode=True)
 
         state.inputs = resolved_inputs
         workflow_dir = workflow_dir_for(definition)
