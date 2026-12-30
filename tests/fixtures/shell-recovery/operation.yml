@@ -14,7 +14,7 @@ steps:
   - id: operation
     type: shell
     strict: true
-    timeout: 0.15
+    timeout: 1
     env:
       SECOND_DELAY: "{{ inputs.second_delay }}"
       SECOND_EXIT_CODE: "{{ inputs.second_exit_code }}"

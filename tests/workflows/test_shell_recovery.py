@@ -135,7 +135,7 @@ def test_resume_recovers_frozen_publication_and_history(
         "step_completed",
     ]
     assert lifecycle[1]["status"] == "failed"
-    assert lifecycle[2]["error"] == "Shell command timed out after 0.15 seconds."
+    assert lifecycle[2]["error"] == "Shell command timed out after 1 seconds."
     _assert_heartbeat_stopped(tmp_path)
 
 

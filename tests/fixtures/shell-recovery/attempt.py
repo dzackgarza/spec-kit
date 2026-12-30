@@ -18,7 +18,8 @@ if attempts == 2 and int(os.environ["SECOND_EXIT_CODE"]):
     sys.exit(int(os.environ["SECOND_EXIT_CODE"]))
 heartbeat = subprocess.Popen([sys.executable, "heartbeat.py", "heartbeat.log"])
 (root / "heartbeat.pid").write_text(str(heartbeat.pid))
-time.sleep(float(os.environ["SECOND_DELAY"]))
+# The first attempt must outlast the step's timeout on any machine.
+time.sleep(float(os.environ["SECOND_DELAY"]) if attempts == 2 else 30)
 outcome = {"attempts": attempts, "exit_code": 0}
 (root / "operation-outcome.json").write_text(json.dumps(outcome))
 print(json.dumps(outcome))
