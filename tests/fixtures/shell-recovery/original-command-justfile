@@ -1,0 +1,4 @@
+[doc("Run outgoing-file acceptance for this push")]
+[private]
+test-push:
+    @ai-review-ci local-check --scope push

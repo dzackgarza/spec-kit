@@ -77,6 +77,7 @@ specify workflow resume <run_id>
 | Option              | Description                                              |
 | ------------------- | -------------------------------------------------------- |
 | `-i` / `--input`    | Updated input values as `key=value` (repeatable)         |
+| `--shell-timeout`   | Positive finite seconds for one failed shell-timeout retry |
 | `--json`            | Emit the resume outcome as a single JSON object          |
 
 Resumes a paused or failed workflow run from its persisted execution state. A
@@ -94,6 +95,24 @@ are not reinterpreted or repeated:
 ```bash
 specify workflow resume <run_id> --input cmd="exit 0"
 ```
+
+When the current structural occurrence is a blocked shell timeout,
+`--shell-timeout SECONDS` supplies a new total budget for that one retry. The
+option does not edit the frozen definition, root inputs, default timeout, or
+later occurrences. Completed work still replays without execution. A later
+resume without the option uses the authored or default timeout again:
+
+```bash
+specify workflow resume <run_id> --shell-timeout 3600 --json
+```
+
+The runtime rejects the option for a non-shell or non-timeout failure and for
+an invalid duration before starting another attempt. A successful exit, a real
+command failure, and another timeout retain their existing native results.
+Shell timeout or interruption kills the process group (POSIX) or job object
+(Windows), including ordinary descendants. A process that deliberately detaches
+from that group or job survives; runtime success never infers external side
+effects, so the command must reconcile them itself.
 
 ## Workflow Status
 

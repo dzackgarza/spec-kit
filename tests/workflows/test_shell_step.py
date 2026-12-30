@@ -542,25 +542,38 @@ def test_strict_fixed_shell_retains_pipes_and_redirection(project_dir):
 
 
 def test_windows_environment_override_is_case_insensitive(monkeypatch):
-    import subprocess
     from types import SimpleNamespace
 
     import specify_cli.workflows.step.shell as shell_module
 
-    parent_env = {"PATH": "inherited", "SPECKIT_WORKFLOW_DIR": "stale"}
+    parent_env = {
+        "PATH": "inherited",
+        "SPECKIT_WORKFLOW_DIR": "stale",
+        "COMSPEC": "cmd.exe",
+    }
     monkeypatch.setattr(shell_module, "os", SimpleNamespace(name="nt", environ=parent_env))
+    create = shell_module.ProcessTree.create
+    seen = {}
 
-    def capture_run(command, **kwargs):
-        assert kwargs["env"] == {"PATH": "configured"}
-        return subprocess.CompletedProcess(command, 0, stdout=b"", stderr=b"")
+    def capture_create(command, cwd, *, env):
+        seen.update(command=command, env=env)
+        return create([sys.executable, "-c", ""], cwd)
 
-    monkeypatch.setattr("subprocess.run", capture_run)
+    monkeypatch.setattr(shell_module.ProcessTree, "create", capture_create)
     result = ShellStep().execute({
         "id": "windows-env", "strict": True, "run": "echo hello",
         "env": {"Path": "configured"},
     }, StepContext())
     assert result.status == StepStatus.COMPLETED
-    assert parent_env == {"PATH": "inherited", "SPECKIT_WORKFLOW_DIR": "stale"}
+    assert seen == {
+        "command": ["cmd.exe", "/c", "echo hello"],
+        "env": {"PATH": "configured", "COMSPEC": "cmd.exe"},
+    }
+    assert parent_env == {
+        "PATH": "inherited",
+        "SPECKIT_WORKFLOW_DIR": "stale",
+        "COMSPEC": "cmd.exe",
+    }
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell variable syntax")

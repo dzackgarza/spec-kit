@@ -3429,7 +3429,7 @@ def test_round3_resume_disappearing_run_has_specific_missing_run_error(tmp_path,
     state.installed_origin_tracked = True
     state.save()
 
-    def disappear(engine, run_id, inputs):
+    def disappear(engine, run_id, inputs, **options):
         raise FileNotFoundError("sample state disappeared")
 
     monkeypatch.setattr(WorkflowEngine, "resume", disappear)

@@ -12,20 +12,20 @@ import time
 import pytest
 
 from specify_cli.integrations import get_integration
-from specify_cli.integrations import _capture
+from specify_cli import process_tree
 from specify_cli.integrations._capture import (
     DEFAULT_CAPTURE_MAX_BYTES,
     CapturedProcess,
-    cancel_captures,
     run_captured,
 )
+from specify_cli.process_tree import cancel_captures
 
 
 def _python(source: str, *args: str) -> list[str]:
     return [sys.executable, "-u", "-c", source, *args]
 
 
-# Writes to the heartbeat file every 0.1s until it is killed.
+
 _HEARTBEAT = (
     "import sys, time\n"
     "while True:\n"
@@ -56,18 +56,14 @@ def _assert_stopped(heartbeat) -> None:
     time.sleep(1)
     assert heartbeat.stat().st_size == size, "descendant still running"
     assert not [
-        thread
-        for thread in threading.enumerate()
-        if thread.name.endswith("(_drain)")
+        thread for thread in threading.enumerate() if thread.name.endswith("(_drain)")
     ], "reader threads still running"
 
 
 class TestRunCaptured:
     def test_captures_both_streams_and_exit_code(self):
         result = run_captured(
-            _python(
-                "import sys; print('out'); sys.stderr.write('err'); sys.exit(3)"
-            )
+            _python("import sys; print('out'); sys.stderr.write('err'); sys.exit(3)")
         )
         assert result == CapturedProcess(exit_code=3, stdout="out\n", stderr="err")
 
@@ -75,8 +71,8 @@ class TestRunCaptured:
         assert DEFAULT_CAPTURE_MAX_BYTES == 1024 * 1024
 
     def test_finite_limit_truncates_only_the_stream_that_exceeds_it(self):
-        # 3 MB is far beyond any pipe buffer: the process only exits 0 if the
-        # capped stream keeps being drained after the limit is reached.
+
+
         result = run_captured(
             _python(
                 "import sys; sys.stdout.write('a' * 3_000_000); "
@@ -110,8 +106,8 @@ class TestRunCaptured:
         assert result.stderr_truncated is False
 
     def test_limit_counts_raw_bytes_and_drops_a_split_character(self):
-        # Two 3-byte characters with a 4-byte limit: the second is cut after
-        # its first byte and dropped, not turned into a replacement character.
+
+
         result = run_captured(
             _python("import sys; sys.stdout.buffer.write('€€'.encode('utf-8'))"),
             max_bytes=4,
@@ -152,23 +148,19 @@ class TestRunCaptured:
         assert result.stdout_truncated is False
         assert result.interrupted is False
 
-    def test_interrupt_kills_the_process_and_keeps_partial_output(
-        self, monkeypatch
-    ):
+    def test_interrupt_kills_the_process_and_keeps_partial_output(self, monkeypatch):
         class InterruptedOnce(subprocess.Popen):
             def wait(self, timeout=None):
                 if not getattr(self, "_interrupt_raised", False):
                     self._interrupt_raised = True
-                    # Let the child write before the simulated Ctrl+C.
+
                     time.sleep(1)
                     raise KeyboardInterrupt
                 return super().wait(timeout)
 
-        monkeypatch.setattr(_capture.subprocess, "Popen", InterruptedOnce)
+        monkeypatch.setattr(subprocess, "Popen", InterruptedOnce)
         started = time.monotonic()
-        result = run_captured(
-            _python("import time; print('partial'); time.sleep(60)")
-        )
+        result = run_captured(_python("import time; print('partial'); time.sleep(60)"))
         assert time.monotonic() - started < 30
         assert result.interrupted is True
         assert result.exit_code == 130
@@ -177,9 +169,7 @@ class TestRunCaptured:
 
     def test_timeout_kills_descendants_and_stops_readers(self, tmp_path):
         heartbeat = tmp_path / "heartbeat"
-        result = run_captured(
-            _spawn_descendant(heartbeat, "time.sleep(60)"), timeout=5
-        )
+        result = run_captured(_spawn_descendant(heartbeat, "time.sleep(60)"), timeout=5)
         assert result.timed_out is True
         assert result.stdout == "started\n"
         _assert_stopped(heartbeat)
@@ -194,9 +184,7 @@ class TestRunCaptured:
         assert result.stdout == "started\n"
         _assert_stopped(heartbeat)
 
-    def test_interrupt_kills_descendants_and_stops_readers(
-        self, tmp_path, monkeypatch
-    ):
+    def test_interrupt_kills_descendants_and_stops_readers(self, tmp_path, monkeypatch):
         class InterruptedOnce(subprocess.Popen):
             def wait(self, timeout=None):
                 if not getattr(self, "_interrupt_raised", False):
@@ -207,7 +195,7 @@ class TestRunCaptured:
                 return super().wait(timeout)
 
         heartbeat = tmp_path / "heartbeat"
-        monkeypatch.setattr(_capture.subprocess, "Popen", InterruptedOnce)
+        monkeypatch.setattr(subprocess, "Popen", InterruptedOnce)
         result = run_captured(_spawn_descendant(heartbeat, "time.sleep(60)"))
         assert result.interrupted is True
         assert result.exit_code == 130
@@ -218,26 +206,24 @@ class TestRunCaptured:
     ):
         class InterruptedStart(threading.Thread):
             def start(self):
-                # Interrupt once the CLI is running and has a descendant.
+
                 while not heartbeat.exists():
                     time.sleep(0.05)
                 raise KeyboardInterrupt
 
         heartbeat = tmp_path / "heartbeat"
-        monkeypatch.setattr(_capture.threading, "Thread", InterruptedStart)
+        monkeypatch.setattr(threading, "Thread", InterruptedStart)
         result = run_captured(_spawn_descendant(heartbeat, "time.sleep(60)"))
         assert result.interrupted is True
         assert result.exit_code == 130
         _assert_stopped(heartbeat)
 
-    def test_interrupt_during_process_setup_is_reported_not_raised(
-        self, monkeypatch
-    ):
+    def test_interrupt_during_process_setup_is_reported_not_raised(self, monkeypatch):
         class InterruptedSetup:
             def __init__(self, args, cwd):
                 raise KeyboardInterrupt
 
-        monkeypatch.setattr(_capture, "_ProcessTree", InterruptedSetup)
+        monkeypatch.setattr(process_tree.ProcessTree, "create", InterruptedSetup)
         result = run_captured(_python("pass"))
         assert result == CapturedProcess(
             exit_code=130, stdout="", stderr="", interrupted=True
@@ -253,7 +239,7 @@ class TestRunCaptured:
                 spawned.append(self)
                 signal.raise_signal(signal.SIGINT)
 
-        monkeypatch.setattr(_capture.subprocess, "Popen", InterruptedAfterSpawn)
+        monkeypatch.setattr(subprocess, "Popen", InterruptedAfterSpawn)
         started = time.monotonic()
         result = run_captured(_python("import time; time.sleep(60)"))
         assert time.monotonic() - started < 30
@@ -267,7 +253,7 @@ class TestRunCaptured:
         def fail(self):
             raise AssertionError("a completed process must not be killed")
 
-        monkeypatch.setattr(_capture._ProcessTree, "kill", fail)
+        monkeypatch.setattr(process_tree.ProcessTree, "kill", fail)
         result = run_captured(_python("print('done')"), timeout=30)
         assert result == CapturedProcess(exit_code=0, stdout="done\n", stderr="")
 
@@ -277,16 +263,16 @@ class TestRunCaptured:
     ):
         """The CLI starts suspended, so it cannot spawn outside the job."""
         marker = tmp_path / "ran"
-        start_in_job = _capture._start_in_job
+        start_in_job = process_tree.start_in_job
         ran_before_job: list[bool] = []
 
         def observe(proc):
-            # A running CLI would create the marker well within this delay.
+
             time.sleep(1)
             ran_before_job.append(marker.exists())
             return start_in_job(proc)
 
-        monkeypatch.setattr(_capture, "_start_in_job", observe)
+        monkeypatch.setattr(process_tree, "start_in_job", observe)
         result = run_captured(
             _python(
                 "import sys; open(sys.argv[1], 'w').close(); print('ran')",
@@ -299,11 +285,9 @@ class TestRunCaptured:
         assert marker.exists()
 
     @pytest.mark.skipif(sys.platform != "win32", reason="Windows job objects")
-    def test_windows_interrupt_after_resume_kills_the_job(
-        self, tmp_path, monkeypatch
-    ):
+    def test_windows_interrupt_after_resume_kills_the_job(self, tmp_path, monkeypatch):
         """Setup interrupted after the CLI was resumed still fails closed."""
-        resume_threads = _capture._resume_threads
+        resume_threads = process_tree.resume_threads
 
         def resume_then_interrupt(pid):
             resume_threads(pid)
@@ -312,7 +296,7 @@ class TestRunCaptured:
             raise KeyboardInterrupt
 
         heartbeat = tmp_path / "heartbeat"
-        monkeypatch.setattr(_capture, "_resume_threads", resume_then_interrupt)
+        monkeypatch.setattr(process_tree, "resume_threads", resume_then_interrupt)
         result = run_captured(_spawn_descendant(heartbeat, "time.sleep(60)"))
         assert result.interrupted is True
         assert result.exit_code == 130
@@ -324,7 +308,7 @@ class TestRunCaptured:
             raise OSError("job assignment failed")
 
         marker = tmp_path / "ran"
-        monkeypatch.setattr(_capture, "_start_in_job", fail)
+        monkeypatch.setattr(process_tree, "start_in_job", fail)
         with pytest.raises(OSError, match="job assignment failed"):
             run_captured(
                 _python("import sys; open(sys.argv[1], 'w').close()", str(marker))
@@ -339,7 +323,7 @@ class TestRunCaptured:
         def fail(*args, **kwargs):
             raise AssertionError("process must not start")
 
-        monkeypatch.setattr(_capture.subprocess, "Popen", fail)
+        monkeypatch.setattr(subprocess, "Popen", fail)
         with pytest.raises(ValueError, match="positive integer or -1"):
             run_captured(_python("pass"), max_bytes=max_bytes)
 
@@ -458,7 +442,7 @@ class TestCopilotDispatchCapture:
             capture_max_bytes=2048,
             timeout=7,
         )
-        (args, kwargs), = recorded
+        ((args, kwargs),) = recorded
         assert "--output-format" not in args
         assert kwargs["max_bytes"] == 2048
         assert kwargs["timeout"] == 7
@@ -469,14 +453,14 @@ class TestCopilotDispatchCapture:
         result = get_integration("copilot").dispatch_command(
             "speckit.plan", stream=False
         )
-        (args, kwargs), = recorded
+        ((args, kwargs),) = recorded
         assert args[args.index("--output-format") + 1] == "json"
         assert kwargs["capture_output"] is True
         assert result == {"exit_code": 0, "stdout": "{}", "stderr": ""}
 
     def test_streaming_omits_json_format(self, recorded):
         get_integration("copilot").dispatch_command("speckit.plan")
-        (args, kwargs), = recorded
+        ((args, kwargs),) = recorded
         assert "--output-format" not in args
         assert "capture_output" not in kwargs
 
@@ -541,7 +525,7 @@ class TestCancelCaptures:
         try:
             while not pid_file.exists():
                 time.sleep(0.05)
-            # Let the CLI exit, so the capture is waiting on its readers.
+
             time.sleep(0.5)
             started = time.monotonic()
             with cancel_captures():
@@ -560,9 +544,7 @@ class TestCancelCaptures:
 
     def test_capture_started_while_cancelling_is_killed(self, tmp_path):
         with cancel_captures():
-            worker, results = self._in_thread(
-                _python("import time; time.sleep(60)")
-            )
+            worker, results = self._in_thread(_python("import time; time.sleep(60)"))
             worker.join(30)
         assert not worker.is_alive()
         (result,) = results

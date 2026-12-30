@@ -158,6 +158,16 @@ resources can still cause ordinary step failures. Legacy runs resume from
 their saved progress. Resume is available only for runs in the `paused` or
 `failed` state.
 
+`WorkflowEngine.resume(run_id, inputs, shell_timeout=seconds)` accepts an
+optional one-attempt recovery budget. The value must be a positive finite
+number. Before the running checkpoint, the engine requires the first
+unfinished structural leaf to be a blocked shell whose recorded result is the
+existing timeout failure. It then copies only that occurrence's configuration
+in memory with the new timeout and consumes the override before invoking the
+step. The frozen definition, sequence source, root inputs, other occurrences,
+and later resumes do not retain the value. Using `shell_timeout` for another
+kind of failure or an invalid duration fails before a new attempt starts.
+
 `current_step_index` is the root-sequence index; `current_step_id` is a
 compatibility occurrence-ID view updated as steps are entered. It is not an
 exact active-step set: during parallel fan-out it may name an item that has

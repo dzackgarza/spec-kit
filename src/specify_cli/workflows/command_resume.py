@@ -17,6 +17,11 @@ def workflow_resume(
         "--json",
         help="Emit the resume outcome as a single JSON object instead of formatted text.",
     ),
+    shell_timeout: float | None = cli.typer.Option(
+        None,
+        "--shell-timeout",
+        help="Retry the failed shell timeout with this many seconds, once.",
+    ),
 ):
     """Resume a paused or failed workflow run."""
     from ..integrations.installer import IntegrationInstallError
@@ -34,14 +39,14 @@ def workflow_resume(
     except (IntegrationInstallError, OSError) as exc:
         cli._fail_integration_load(exc, json_output=json_output, run_id=run_id)
     if not json_output:
-        # Escape the literal bracket (\[) so Rich renders `[<step id>]` instead
-        # of parsing it as a style tag named after the step id -- which it
-        # silently swallows (losing the only identifying content on the line),
-        # applies as formatting when the id happens to be a real style such as
-        # `bold`, or raises MarkupError when the id forms a closing tag (`/`),
-        # failing the whole run. Escape the interpolated values too, since both
-        # come from workflow YAML. Mirrors the `\[<type>]` step-graph precedent
-        # in workflow_info below.
+
+
+
+
+
+
+
+
         engine.on_step_start = lambda sid, label: cli.console.print(
             f"  \u25b8 \\[{cli._escape_markup(str(sid))}] "
             f"{cli._escape_markup(str(label))} \u2026"
@@ -50,13 +55,13 @@ def workflow_resume(
     inputs = cli._parse_input_values(input_values, json_output=json_output)
     err = cli._error_console(json_output)
 
-    # Pre-load the persisted run state so a run started from an installed
-    # workflow that has since been disabled cannot resume unchecked --
-    # engine.resume() replays the run directly from disk with no registry
-    # awareness at all, which would otherwise bypass the same disabled
-    # guard `workflow run` enforces. Runs without installed_workflow_id
-    # (a direct/non-installed source, or a run persisted before this field
-    # existed) are unaffected and resume exactly as before.
+
+
+
+
+
+
+
     try:
         pre_state = RunState.load(run_id, project_root)
     except FileNotFoundError:
@@ -90,7 +95,9 @@ def workflow_resume(
 
     try:
         with cli._stdout_to_stderr_when(json_output):
-            state = engine.resume(run_id, inputs or None)
+            state = engine.resume(
+                run_id, inputs or None, shell_timeout=shell_timeout
+            )
     except FileNotFoundError as exc:
         if engine._execution_state.get() is not None:
             cli._fail_workflow_execution(
